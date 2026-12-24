@@ -27,7 +27,7 @@ function publicUrl(req) {
     if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/+$/, '');
     let host = req.get('host');
     if (/^(localhost|127\.0\.0\.1)(:|$)/.test(host) && !process.env.HOST) {
-        const addresses = Object.values(os.networkInterfaces()).flat().filter(a => a.family === 'IPv4' && !a.internal).map(a => a.address);
+        const addresses = Object.values(os.networkInterfaces()).flat().filter(a => a.address.includes('.') && !a.internal).map(a => a.address);
         const lan = addresses.find(a => a.startsWith('192.168.')) || addresses.find(a => a.startsWith('10.')) || addresses[0];
         if (lan) host = host.replace(/^[^:]+/, lan);
     }
@@ -95,7 +95,7 @@ module.exports = function (validate) {
         res.json(t.request);
     });
 
-    router.post('/response/:requestId', express.urlencoded({ extended: false, limit: '1mb' }), async (req, res) => {
+    router.post('/response/:requestId', express.urlencoded({ extended: false, limit: '64kb' }), async (req, res) => {
         const t = requests.get(req.params.requestId);
         if (!t || t.status !== 'opened') return res.status(410).json({ error: EXPIRED, code: 'REQUEST_EXPIRED' });
         if (req.body.state !== t.state) return res.status(400).json({ error: 'Die Antwort gehört nicht zu dieser Anfrage.', code: 'WRONG_STATE' });
@@ -111,10 +111,15 @@ module.exports = function (validate) {
         t.status = 'checking';
         t.expires = Date.now() + LIFETIME; // damit die Seite das Ergebnis noch abholen kann
         res.json({}); // Die Wallet ist fertig, das Ergebnis erfährt nur die Seite
-        const answer = await validate({ credential: credentials[0], nonce: t.request.nonce, audience: t.request.client_id });
-        if (answer.status === 200) t.result = compareWithRequest(answer.body);
-        else t.error = answer.status === 400 ? answer.body.error : 'Der Prüfdienst ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.';
+        try {
+            const answer = await validate({ credential: credentials[0], nonce: t.request.nonce, audience: t.request.client_id });
+            if (answer.status === 200) t.result = compareWithRequest(answer.body);
+            if (answer.status === 400) t.error = answer.body.error;
+        } catch (e) {
+            console.error('Wallet-Demo: Prüfung fehlgeschlagen', e);
+        }
         t.status = t.result ? 'done' : 'failed';
+        if (!t.result && !t.error) t.error = 'Der Prüfdienst ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.';
     });
 
     /** Ersetzt den Schlüsselspeicher der Wallet: unterschreibt mit dem öffentlich bekannten Testschlüssel. */
@@ -142,7 +147,7 @@ module.exports = function (validate) {
 
     router.use((err, req, res, next) => {
         const tooLarge = err.status === 413;
-        res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'Die Antwort ist zu groß (maximal 1 MB).' : 'Die Antwort konnte nicht gelesen werden.', code: 'INVALID_RESPONSE' });
+        res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'Die Antwort ist zu groß (maximal 64 KB).' : 'Die Antwort konnte nicht gelesen werden.', code: 'INVALID_RESPONSE' });
     });
     return router;
 };

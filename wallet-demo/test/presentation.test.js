@@ -61,7 +61,7 @@ test('Ausweisen per QR-Code', { skip }, async t => {
         assert.strictEqual((await call('/request/' + session.transactionId)).status, 410);
     });
 
-    await t.test('Ablehnen, unbrauchbare Antworten und Ausfall', async () => {
+    await t.test('Ablehnen, unbrauchbare Antworten und Ausfall', async t => {
         const denied = await scan();
         await respond(denied.requestId, { state: denied.request.state, error: 'access_denied' });
         assert.deepStrictEqual(await state(denied.transactionId), { status: 'denied' });
@@ -71,12 +71,15 @@ test('Ausweisen per QR-Code', { skip }, async t => {
         for (const vp_token of ['', 'x', 'null', '[]', '{}', '{"pid":"x"}', '{"pid":[]}', '{"pid":["a","b"]}', '{"pid":[5]}']) {
             assert.strictEqual((await respond(broken.requestId, { state: broken.request.state, vp_token })).status, 400, vp_token);
         }
-        assert.strictEqual((await respond(broken.requestId, { state: broken.request.state, vp_token: 'x'.repeat(1100000) })).status, 413);
-        answer = { status: 503, body: { error: 'x' } };
-        await respond(broken.requestId, { state: broken.request.state, vp_token: '{"pid":["x"]}' });
-        const failed = await state(broken.transactionId);
-        assert.strictEqual(failed.status, 'failed');
-        assert.match(failed.error, /nicht erreichbar/);
+        assert.strictEqual((await respond(broken.requestId, { state: broken.request.state, vp_token: 'x'.repeat(70000) })).status, 413);
+        t.mock.method(console, 'error', () => {});
+        for (answer of [{ status: 503, body: { error: 'x' } }, { status: 200, body: null }, { status: 200, body: { result: 'confirmed' } }, undefined]) {
+            const session = await scan();
+            await respond(session.requestId, { state: session.request.state, vp_token: '{"pid":["x"]}' });
+            const failed = await state(session.transactionId);
+            assert.strictEqual(failed.status, 'failed');
+            assert.match(failed.error, /nicht erreichbar/);
+        }
     });
 
     await t.test('Ein bestätigter Nachweis muss auch zur Anfrage passen', async () => {

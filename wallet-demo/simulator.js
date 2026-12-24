@@ -25,15 +25,26 @@ window.WalletSimulator = function (root, options) {
         if (focus && title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
     }
 
+    // Meldungen kommen auch von außen, dann bleibt der Fokus, wo er ist
     function message(title, text) {
-        show('<h3>' + esc(title) + '</h3><p>' + esc(text) + '</p>', true);
+        show('<h3>' + esc(title) + '</h3><p>' + esc(text) + '</p>', root.contains(document.activeElement));
+    }
+
+    function failed(error, retry) {
+        message('Das hat nicht geklappt', error.message);
+        if (error.final || closed) return;
+        root.querySelector('.sim-body').insertAdjacentHTML('beforeend', '<div class="sim-actions"><button class="btn btn-primary" type="button" data-sim="retry">Erneut versuchen</button></div>');
+        root.querySelector('[data-sim="retry"]').addEventListener('click', retry);
     }
 
     async function call(path, init) {
         var response;
         try { response = await fetch(path, init); } catch (e) { throw new Error('Die Webseite ist gerade nicht erreichbar.'); }
         var body = await response.json().catch(function () { return {}; });
-        if (!response.ok) throw new Error(body.error || 'Die Webseite antwortet mit einem Fehler (HTTP ' + response.status + ').');
+        if (!response.ok) {
+            var text = response.status === 429 ? 'Gerade sind zu viele Anfragen unterwegs. Bitte warten Sie einen Moment.' : 'Die Webseite antwortet mit einem Fehler (HTTP ' + response.status + ').';
+            throw Object.assign(new Error(body.error || text), { final: response.status === 410 });
+        }
         return body;
     }
 
@@ -44,7 +55,7 @@ window.WalletSimulator = function (root, options) {
             if (options.onScan && !closed) options.onScan();
             consent(request);
         } catch (e) {
-            message('Das hat nicht geklappt', e.message);
+            failed(e, scan);
         }
     }
 
@@ -86,12 +97,13 @@ window.WalletSimulator = function (root, options) {
                 // Nur an die eigene Seite senden, auch wenn sie unter einer anderen Adresse geöffnet wurde
                 await call(new URL(request.response_uri).pathname, { method: 'POST', body: new URLSearchParams(fields) });
             }
-            message(card ? 'Freigegeben' : 'Abgelehnt', (card ? 'Der Nachweis ist unterwegs.' : 'Es wurden keine Daten geteilt.') +
-                (options.onAnswer ? '' : options.requestId ? ' Weiter geht es am anderen Bildschirm.'
-                    : ' Diese Vorschau läuft ohne Server, deshalb erscheint am anderen Bildschirm kein Ergebnis.'));
+            var preview = !options.requestId && !options.onAnswer;
+            message(card ? 'Freigegeben' : 'Abgelehnt', !card ? 'Es wurden keine Daten geteilt.'
+                : preview ? 'Das ist nur eine Vorschau. Es wurde nichts gesendet, am anderen Bildschirm erscheint kein Ergebnis.'
+                    : 'Der Nachweis ist unterwegs.' + (options.onAnswer ? '' : ' Weiter geht es am anderen Bildschirm.'));
             if (options.onAnswer && !closed) options.onAnswer(card);
         } catch (e) {
-            message('Das hat nicht geklappt', e.message);
+            failed(e, function () { answer(request, card, asked); });
         }
     }
 

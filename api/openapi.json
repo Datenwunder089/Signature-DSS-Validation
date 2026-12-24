@@ -607,7 +607,7 @@
             }
           },
           "413": {
-            "description": "Antwort größer als 1 MB",
+            "description": "Antwort größer als 64 KB",
             "content": {
               "application/json": {
                 "schema": {

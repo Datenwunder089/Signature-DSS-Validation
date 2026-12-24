@@ -32,7 +32,7 @@
         address: 'Adresse', resident_street: 'Straße', street_address: 'Straße', resident_postal_code: 'Postleitzahl', postal_code: 'Postleitzahl',
         resident_city: 'Wohnort', locality: 'Ort', resident_country: 'Land', country: 'Land', age_in_years: 'Alter', age_birth_year: 'Geburtsjahr',
         age_equal_or_over: 'Mindestalter', issuing_authority: 'Ausstellende Behörde', issuing_country: 'Ausstellendes Land',
-        issuance_date: 'Ausgestellt am', expiry_date: 'Läuft ab am', source_document_type: 'Quelldokument'
+        issuance_date: 'Ausgestellt am', expiry_date: 'Läuft ab am', source_document_type: 'Quelldokument', '?': 'Weitere Angabe'
     };
     var PATHS = { ok: 'M5 10.5l3.5 3.5L15 7', failed: 'M6 6l8 8M14 6l-8 8', unknown: 'M10 5v6M10 14.5v.01' };
 
@@ -138,7 +138,7 @@
 
     function announceResult() {
         var top = $('walletResultTitle').getBoundingClientRect().top;
-        if (top > window.innerHeight * 0.6 || top < 0) $('walletResult').scrollIntoView();
+        if (top > window.innerHeight * 0.6 || top < document.querySelector('.header').offsetHeight) $('walletResult').scrollIntoView();
         $('walletAnnouncement').textContent = $('walletResultTitle').textContent + '. ' + $('walletResultBody').querySelector('.status-label').textContent;
     }
 
@@ -194,7 +194,6 @@
     function qrState(state, text) {
         $('qrPanel').dataset.state = state;
         $('qrState').textContent = text;
-        $('qrNew').hidden = /^(loading|waiting|opened|checking)$/.test(state);
         $('qrOpen').hidden = state !== 'waiting';
         if (state !== 'waiting') $('qrTime').textContent = $('qrHint').textContent = '';
     }
@@ -207,12 +206,12 @@
     }
 
     function hint(url) {
-        if (!live) return hosted ? 'Mit dem Handy gescannt öffnet der Code eine Test-Wallet zum Ansehen. Das Ergebnis erscheint hier nur mit der Test-Wallet auf dieser Seite.'
-            : 'In dieser Vorschau ist der Code nur zum Ansehen. Nutzen Sie die Test-Wallet auf dieser Seite.';
+        if (!hosted) return 'In dieser Vorschau ist der Code nur zum Ansehen. Nutzen Sie die Test-Wallet auf dieser Seite.';
         var host = new URL(url).hostname;
         if (/^(localhost|127\.0\.0\.1)$/.test(host)) return 'Unter dieser Adresse erreicht Ihr Handy die Seite nicht. Nutzen Sie die Test-Wallet auf dieser Seite.';
+        if (!live) return 'Mit dem Handy gescannt öffnet der Code eine Test-Wallet zum Ansehen. Das Ergebnis erscheint hier nur mit der Test-Wallet auf dieser Seite.';
         return 'Scannen Sie den Code mit der Kamera Ihres Handys oder nutzen Sie die Test-Wallet auf dieser Seite.' +
-            (/^[\d.]+$/.test(host) ? ' Das Handy muss im selben WLAN sein.' : '');
+            (/^[\d.]+$/.test(host) ? ' Das Handy muss im selben WLAN sein und ' + host + ' erreichen.' : '');
     }
 
     async function startSession(focus) {
@@ -255,14 +254,14 @@
         if (focus) $('qrState').scrollIntoView({ block: 'nearest' });
     }
 
+    // Ob die Anfrage wirklich abgelaufen ist, sagt nur der Server (siehe poll)
     function tick(mine) {
         var left = Math.max(0, Math.round((mine.until - Date.now()) / 1000));
         if ($('qrPanel').dataset.state === 'waiting') $('qrTime').textContent = 'Gültig noch ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' Minuten';
-        if (!left && /^(waiting|opened)$/.test($('qrPanel').dataset.state)) expired(mine);
     }
 
     function expired(mine) {
-        mine.wallet.message('Zu spät', 'Die Anfrage ist abgelaufen. Es wurden keine Daten geteilt.');
+        mine.wallet.message('Zu spät', 'Die Anfrage ist abgelaufen.');
         finish('Der QR-Code ist abgelaufen.');
     }
 
@@ -321,8 +320,8 @@
 
     $('qrNew').addEventListener('click', function () { startSession(true); });
     $('qrOpen').addEventListener('click', function () {
-        $('phonePanel').scrollIntoView();
-        session.wallet.scan();
+        $('qrOpen').hidden = true;
+        session.wallet.scan().then(function () { $('phone').scrollIntoView(); }); // erst danach steht das Layout fest
     });
 
     // ── Eigener Nachweis (nur mit laufendem Prüfdienst) ──────

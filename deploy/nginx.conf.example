@@ -14,7 +14,8 @@
 #        index.html  app.js  styles.css  api/match-logic.js  docs/  LICENSE  THIRD-PARTY-NOTICES
 #        wallet.html  wallet-demo/wallet.css  wallet-demo/wallet.js  wallet-demo/data.js
 #        wallet-demo/simulator.html  wallet-demo/simulator.js  wallet-demo/vendor/qrcode.js
-#      Die Wallet-Demo zeigt damit aufgezeichnete Ergebnisse. Live prüft sie nur mit Variante B.
+#      Die Wallet-Demo zeigt damit aufgezeichnete Ergebnisse. Live prüft sie nur mit Variante B
+#      und laufendem Prüfdienst (siehe wallet-demo/README.md).
 #   2. Diese Datei nach /etc/nginx/conf.d/signature-dss-validation.conf kopieren
 #   3. server_name und die beiden Zertifikatspfade anpassen
 #   4. nginx -t && systemctl reload nginx
@@ -25,6 +26,8 @@
 
 # Begrenzung pro IP-Adresse: im Schnitt 30 Prüfungen pro Minute
 limit_req_zone $binary_remote_addr zone=dss_validate:10m rate=30r/m;
+# Wallet-Demo (Variante B): kleine Anfragen, mehrere Besucher teilen sich oft eine IP-Adresse
+limit_req_zone $binary_remote_addr zone=wallet_demo:10m rate=120r/m;
 
 server {
     listen 443 ssl;
@@ -72,7 +75,7 @@ server {
     #   2. Dort starten:  npm install && HOST=127.0.0.1 npm start
     #      (HOST sorgt dafür, dass Port 3000 nur über nginx erreichbar ist)
     #   3. Oben "root", "index" und den location-Block von Variante A entfernen und
-    #      stattdessen diese beiden Blöcke verwenden:
+    #      stattdessen diese drei Blöcke verwenden:
     #
     # location / {
     #     proxy_pass http://127.0.0.1:3000;
@@ -80,10 +83,7 @@ server {
     #     proxy_set_header X-Forwarded-Proto $scheme;
     # }
     #
-    # (Die Wallet-Demo fragt ihren Stand alle 1,5 Sekunden ab, deshalb gilt die Begrenzung dort nur für
-    #  neue Anfragen und Antworten.)
-    #
-    # location ~* ^/api/v1/(presentation/?$|(validate|match|credential|presentation/response)(/|$)) {
+    # location ~* ^/api/v1/(validate|match)(/|$) {
     #     limit_req zone=dss_validate burst=10 nodelay;
     #     limit_req_status 429;
     #     client_max_body_size 15m;
@@ -95,6 +95,15 @@ server {
     #     proxy_request_buffering off;
     #     proxy_max_temp_file_size 0;
     #     proxy_read_timeout 120s;
+    # }
+    #
+    # location ~* ^/api/v1/(presentation/?$|(credential|presentation/response)(/|$)) {
+    #     limit_req zone=wallet_demo burst=60 nodelay;
+    #     limit_req_status 429;
+    #     client_max_body_size 1m;
+    #     proxy_pass http://127.0.0.1:3000;
+    #     proxy_set_header Host $host;
+    #     proxy_set_header X-Forwarded-Proto $scheme;
     # }
 }
 

@@ -117,9 +117,9 @@ def issue(key=pid_key, cert=pid_cert, expires=EXPIRES, index=5, change=None, sig
     return sign(key, {'alg': 'ES256', 'typ': 'dc+sd-jwt', 'x5c': x5c(cert)}, js(payload)), disclosures
 
 
-def presentation(*args, forge=None, holder_proof=True, extra=None, proof_key=holder_key, proof=None, proof_type='kb+jwt', signed_extra=None, **credential):
+def presentation(*args, forge=None, holder_proof=True, extra=None, proof_key=holder_key, proof=None, proof_type='kb+jwt', signed_extra=None, append=(), **credential):
     jwt, disclosures = issue(*args, signed_extra=signed_extra, **credential)
-    shown = [disclosures['given_name'], disclosures['family_name'], *(disclosures[name] for name in signed_extra or {})]  # das Geburtsdatum gibt der Inhaber nicht frei
+    shown = [disclosures['given_name'], disclosures['family_name'], *(disclosures[name] for name in signed_extra or {}), *append]  # das Geburtsdatum gibt der Inhaber nicht frei
     if forge:
         shown[1] = b64(js([b64(os.urandom(16)), 'family_name', forge]))
     if extra:
@@ -178,8 +178,10 @@ mdoc = (OFFICIAL / 'bdr-pid.cbor').read_bytes()
 no_proof = good[:good.rindex('~') + 1]
 self_key = new_key()
 self_cert = certificate('Demo PID-Aussteller', self_key, 'Demo PID-Aussteller', self_key, False)
+nationality = b64(js([b64(os.urandom(16)), 'DE']))  # einzeln freigegebenes Listenelement, es hat keinen Namen
 attacks = [
     attack('gut', 'confirmed', None, good),
+    attack('gut-mit-listenelement', 'confirmed', None, presentation(append=[nationality], change={'nationalities': [{'...': b64(hashlib.sha256(nationality.encode()).digest())}]})),
     attack('ablaufdatum-im-signierten-teil-geaendert', 'rejected', 'signature', '~'.join(['.'.join([head, b64(js({**claims, 'exp': EXPIRES + 9})), signature]), *rest])),
     attack('unterschrift-entfernt-alg-none', None, 'signature', '~'.join([b64(js({'alg': 'none', 'typ': 'dc+sd-jwt'})) + '.' + body + '.', *rest])),
     attack('angabe-hinzugefuegt', 'rejected', 'data', presentation(extra=['age_over_18', True])),

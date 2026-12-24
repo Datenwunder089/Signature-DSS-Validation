@@ -134,7 +134,7 @@ final class CredentialChecker {
         List<Map<String, Object>> claims = new ArrayList<>();
         for (XmlDigestMatcher digest : disclosed(pid)) {
             XmlDisclosableClaim claim = digest.getDisclosableClaim();
-            claims.add(ordered("name", claim == null ? "?" : claim.getName(), "value", claim == null ? "" : claim.getValue(),
+            claims.add(ordered("name", claim == null || claim.getName() == null ? "?" : claim.getName(), "value", claim == null ? "" : claim.getValue(),
                     "intact", signed && digest.isDataFound() && digest.isDataIntact()));
         }
         return ordered(
@@ -178,7 +178,7 @@ final class CredentialChecker {
             return new Check("data", "unknown", "Der Nachweis enthält keine freigegebenen Angaben.");
         }
         if (pid.getAttestationProfile() == AttestationProfile.SD_JWT_VC && digests.stream()
-                .anyMatch(d -> d.getDisclosableClaim() != null && NOT_DISCLOSABLE.contains(d.getDisclosableClaim().getName()))) {
+                .anyMatch(d -> d.getDisclosableClaim() != null && d.getDisclosableClaim().getName() != null && NOT_DISCLOSABLE.contains(d.getDisclosableClaim().getName()))) {
             return new Check("data", "failed", "Der Nachweis widerspricht sich: Eine Angabe überschreibt ein technisches Feld.");
         }
         return intact(digests) ? new Check("data", "ok", "Alle freigegebenen Angaben stimmen mit dem signierten Original überein.")

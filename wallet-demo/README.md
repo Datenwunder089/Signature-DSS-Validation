@@ -31,7 +31,7 @@ Danach http://localhost:3000/wallet.html öffnen. Die API ist unter http://local
 
 Der Code öffnet auf dem Handy eine Test-Wallet im Browser. Dafür muss das Handy die Seite erreichen:
 
-- **Im selben WLAN:** Mit `npm start` steht im QR-Code automatisch die Adresse des Rechners im Netzwerk. Die Firewall muss Port 3000 zulassen.
+- **Im selben WLAN:** Mit `npm start` steht im QR-Code automatisch die Adresse des Rechners im Netzwerk. Die Firewall muss Port 3000 zulassen. Ist es die falsche Adresse, etwa wegen VPN oder virtueller Maschinen, öffnen Sie die Seite auf dem Rechner direkt unter `http://<IP-Adresse im WLAN>:3000/wallet.html`. Dann steht genau diese Adresse im Code.
 - **Auf einem Server oder mit Docker:** `PUBLIC_URL` auf die Adresse setzen, unter der die Seite erreichbar ist, zum Beispiel `PUBLIC_URL=https://validator.example.com`. Docker öffnet Port 3000 nur für den eigenen Rechner, für das Handy muss davor ein Webserver laufen (siehe `deploy/nginx.conf.example`).
 
 Ohne Handy genügt die Test-Wallet, die auf der Seite neben dem QR-Code steht.
@@ -49,8 +49,8 @@ Für eine echte Wallet fehlt noch:
 
 | Baustein | Stand in der Demo |
 |---|---|
-| Registrierung im EUDI-Hub mit Zugangszertifikat | fehlt, die Anfrage ist nicht signiert |
-| Verschlüsselte Antwort (`direct_post.jwt`) | fehlt, die Antwort ist nur per HTTPS geschützt |
+| Registrierung im EUDI-Hub mit Zugangszertifikat | fehlt, die Anfrage ist nicht signiert. Den Namen der anfragenden Stelle zeigt eine echte Wallet aus den Zertifikaten an. |
+| Verschlüsselte Antwort (`direct_post.jwt`) | fehlt, die Antwort ist höchstens durch HTTPS geschützt, im WLAN mit `npm start` gar nicht |
 | Aufruf der Wallet-App | der QR-Code öffnet die Test-Wallet statt der echten App |
 | Wallet auf demselben Gerät | nur simuliert, echt braucht es einen sicheren Rücksprung zur Seite (`redirect_uri` mit `response_code`) |
 | Amtliche Vertrauens- und Statuslisten | die Demo kennt nur ihre eigenen Testlisten |
@@ -84,6 +84,7 @@ Die Signaturen prüft EU DSS 6.5.2. Ein `PASSED` von DSS reicht aber nicht aus. 
 - Statuslisten ruft der Dienst nicht aus dem Internet ab. Bekannt ist nur die mitgelieferte Testliste.
 - Bei mdoc wird der Besitz nicht geprüft, dafür fehlt die Verbindung zu einer echten Wallet. Solche Nachweise enden immer mit „nicht bestätigt“.
 - Die Vertrauensliste wird nur beim Start geladen.
+- Beim Datum des Besitznachweises fällt nur ein Wert in der Zukunft auf. Dass er frisch ist, ergibt sich beim Ausweisen per QR-Code aus der Nonce, die einmalig ist und nur fünf Minuten gilt. Der Prüfleitfaden des Bundes verlangt zusätzlich ein enges Zeitfenster.
 - Die Prüfregeln (`policy.xml`) sind gegenüber dem DSS-Standard gelockert, weil sonst auch amtliche Muster durchfallen. Die Änderungen stehen am Anfang der Datei.
 
 ## Herkunft der Muster
