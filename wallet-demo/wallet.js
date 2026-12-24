@@ -11,6 +11,7 @@
     var $ = function (id) { return document.getElementById(id); };
     var live = false;
     var current = 0;
+    var selected = 0;
 
     var CHECKS = {
         signature: 'Unterschrift', issuer: 'Aussteller', data: 'Angaben unverändert',
@@ -23,9 +24,11 @@
         unconfirmed: { cls: 'status-warning', icon: 'unknown', label: 'Nachweis nicht bestätigt', text: 'Nicht akzeptieren: Mindestens eine Prüfung ist offen.' }
     };
     var CLAIMS = {
-        given_name: 'Vorname', family_name: 'Nachname', birthdate: 'Geburtsdatum', birth_date: 'Geburtsdatum', birth_place: 'Geburtsort',
-        nationality: 'Staatsangehörigkeit', nationalities: 'Staatsangehörigkeit', issuing_country: 'Ausstellendes Land', issuing_authority: 'Ausstellende Behörde',
-        resident_street: 'Straße', resident_postal_code: 'Postleitzahl', resident_city: 'Wohnort', resident_country: 'Land',
+        given_name: 'Vorname', family_name: 'Nachname', birth_family_name: 'Geburtsname', birthdate: 'Geburtsdatum', birth_date: 'Geburtsdatum',
+        place_of_birth: 'Geburtsort', birth_place: 'Geburtsort', nationality: 'Staatsangehörigkeit', nationalities: 'Staatsangehörigkeit',
+        address: 'Adresse', resident_street: 'Straße', street_address: 'Straße', resident_postal_code: 'Postleitzahl', postal_code: 'Postleitzahl',
+        resident_city: 'Wohnort', locality: 'Ort', resident_country: 'Land', country: 'Land', age_in_years: 'Alter', age_birth_year: 'Geburtsjahr',
+        age_equal_or_over: 'Mindestalter', issuing_authority: 'Ausstellende Behörde', issuing_country: 'Ausstellendes Land',
         issuance_date: 'Ausgestellt am', expiry_date: 'Läuft ab am', source_document_type: 'Quelldokument'
     };
     var PATHS = { ok: 'M5 10.5l3.5 3.5L15 7', failed: 'M6 6l8 8M14 6l-8 8', unknown: 'M10 5v6M10 14.5v.01' };
@@ -42,8 +45,19 @@
     }
 
     function claimLabel(name) {
-        var age = /^age_over_(\d+)$/.exec(name);
-        return age ? 'Mindestens ' + age[1] + ' Jahre alt' : CLAIMS[name] || name;
+        var age = /^(?:age_over_)?(\d+)$/.exec(name);
+        return age ? 'Mindestens ' + age[1] + ' Jahre alt' : Object.prototype.hasOwnProperty.call(CLAIMS, name) ? CLAIMS[name] : name;
+    }
+
+    // Bekannte Angaben in der Reihenfolge von oben, danach Altersangaben und alles Übrige
+    function claimOrder(a, b) {
+        var names = Object.keys(CLAIMS);
+        var rank = function (claim) { return names.indexOf(claim.name) < 0 ? names.length : names.indexOf(claim.name); };
+        return rank(a) - rank(b) || a.name.localeCompare(b.name, 'de', { numeric: true });
+    }
+
+    function flat(value) {
+        return value && typeof value === 'object' ? Object.values(value).map(flat).join(', ') : String(value);
     }
 
     function claimValue(value) {
@@ -52,7 +66,10 @@
         if (value === 'true' || value === 'false') return value === 'true' ? 'Ja' : 'Nein';
         try {
             var parsed = JSON.parse(value);
-            if (parsed && typeof parsed === 'object') return Object.values(parsed).join(', ');
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).every(function (key) { return /^\d+$/.test(key); })) {
+                return Object.keys(parsed).map(function (age) { return age + ': ' + (parsed[age] ? 'Ja' : 'Nein'); }).join(', ');
+            }
+            if (parsed && typeof parsed === 'object') return flat(parsed);
         } catch (e) { /* normaler Text */ }
         return value;
     }
@@ -83,16 +100,17 @@
     }
 
     async function select(index, byUser) {
-        var sample = demo.samples[index];
+        selected = index;
         markSelected(index);
-        await run(sample, sample.recorded, byUser);
+        await run(demo.samples[index], byUser);
     }
 
     // ── Prüfung ──────────────────────────────────────────────
 
-    async function run(request, recorded, byUser) {
+    // Eingebaute Fälle haben immer ein aufgezeichnetes Ergebnis, eigene Nachweise nur das vom Prüfdienst
+    async function run(request, byUser) {
         var ticket = ++current;
-        var result = recorded, error = null;
+        var result = null, error = null;
         if (live) {
             $('walletResult').setAttribute('aria-busy', 'true');
             try {
@@ -101,52 +119,56 @@
                     body: JSON.stringify({ credential: request.credential, nonce: request.nonce, audience: request.audience, validationTime: request.validationTime })
                 });
                 var body = await response.json();
-                if (response.ok) result = body; else error = body.error;
+                if (response.ok && body.checks) result = body;
+                else error = response.status === 503 ? 'Der Prüfdienst ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.' : body.error || 'Die Prüfung ist fehlgeschlagen.';
             } catch (e) {
-                error = 'Der Prüfdienst antwortet nicht. Läuft er noch?';
+                error = 'Der Prüfdienst ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.';
             }
         }
         if (ticket !== current) return; // inzwischen wurde etwas anderes ausgewählt
         $('walletResult').removeAttribute('aria-busy');
-        if (error) renderError(error); else render(request, result);
+        if (result) render(request, result, true);
+        else if (request.recorded) render(request, request.recorded, false, error);
+        else renderError(error);
         if (byUser) {
-            var title = $('walletResultTitle');
-            title.focus({ preventScroll: true });
-            if (title.getBoundingClientRect().top > window.innerHeight * 0.6 || title.getBoundingClientRect().top < 0) $('walletResult').scrollIntoView();
+            var top = $('walletResultTitle').getBoundingClientRect().top;
+            if (top > window.innerHeight * 0.6 || top < 0) $('walletResult').scrollIntoView();
+            $('walletAnnouncement').textContent = $('walletResultTitle').textContent + '. ' + $('walletResultBody').querySelector('.status-label').textContent;
         }
     }
 
     function renderError(message) {
-        $('walletResultTitle').textContent = 'Ergebnis';
-        $('walletResultBody').innerHTML = '<div class="overall-status status-invalid">' + icon('failed') +
+        $('walletResultTitle').textContent = 'Ergebnis: Eigener Nachweis';
+        $('walletResultBody').innerHTML = '<div class="overall-status status-warning">' + icon('unknown') +
             '<div class="status-body"><p class="status-label">Prüfung nicht möglich</p><p class="status-desc">' + esc(message) + '</p></div></div>';
     }
 
-    function render(request, result) {
+    function render(request, result, isLive, problem) {
         var view = RESULTS[result.result];
-        var failed = result.checks.filter(function (c) { return c.status !== 'ok'; });
+        var open = result.checks.filter(function (c) { return c.status !== 'ok'; });
+        var text = open.length || result.result === 'confirmed' ? view.text : 'Nicht akzeptieren: EU DSS bestätigt den Nachweis insgesamt nicht, siehe Technische Details.';
         var confirmed = result.result === 'confirmed';
         $('walletResultTitle').textContent = 'Ergebnis' + (request.title ? ': ' + request.title : '');
         $('walletResultBody').innerHTML =
-            '<p class="wallet-origin">' + (live ? '<strong>Live geprüft</strong> mit EU DSS 6.5.2'
+            '<p class="wallet-origin">' + (problem ? esc(problem) + '<br>' : '') + (isLive ? '<strong>Live geprüft</strong> mit EU DSS 6.5.2'
                 : '<strong>Aufgezeichnetes Ergebnis</strong> einer Prüfung mit EU DSS 6.5.2 vom ' + esc(dateTime(demo.recordedAt))) +
-                '. Angenommener Prüfzeitpunkt: ' + esc(dateTime(result.validationTime)) + '.</p>' +
+                '. Prüfzeitpunkt: ' + esc(dateTime(result.validationTime)) + '.' + (request.recorded ? '<br>Testdaten, keine echte Person.' : '') + '</p>' +
             '<div class="overall-status ' + view.cls + '">' + icon(view.icon) + '<div class="status-body"><p class="status-label">' + view.label + '</p>' +
-                '<p class="status-desc">' + view.text + '</p></div></div>' +
+                '<p class="status-desc">' + text + '</p></div></div>' +
             '<ul class="wallet-checks">' + result.checks.map(function (check) {
-                return '<li>' + icon(check.status) + '<div><strong>' + CHECKS[check.id] + '</strong><span class="wallet-state ' + check.status + '">' + STATES[check.status] + '</span>' +
+                return '<li>' + icon(check.status) + '<div><strong>' + CHECKS[check.id] + '</strong> <span class="wallet-state ' + check.status + '">' + STATES[check.status] + '</span>' +
                     '<p>' + esc(check.text) + '</p></div></li>';
             }).join('') + '</ul>' +
             '<h3 class="wallet-subtitle">Freigegebene Angaben' + (confirmed ? '' : ' <span class="wallet-state unknown">Nicht bestätigt</span>') + '</h3>' +
-            (result.claims.length ? '<dl class="wallet-claims">' + result.claims.map(function (claim) {
+            (result.claims.length ? '<dl class="wallet-claims">' + result.claims.slice().sort(claimOrder).map(function (claim) {
                 return '<div' + (claim.intact ? '' : ' class="changed"') + '><dt>' + esc(claimLabel(claim.name)) + '</dt><dd>' + esc(claimValue(claim.value)) +
-                    (claim.intact ? '' : ' <span class="wallet-state failed">Verändert</span>') + '</dd></div>';
+                    (claim.intact ? '' : ' <span class="wallet-state failed">Nicht vom Aussteller</span>') + '</dd></div>';
             }).join('') + '</dl>' : '<p>Keine.</p>') +
-            (request.official ? '<p class="wallet-note">Warum „nicht bestätigt“? Amtliche Muster sind mit Testschlüsseln unterschrieben, die auf keiner Vertrauensliste stehen. ' +
+            (request.official ? '<p class="wallet-note">Warum „nicht bestätigt“? Dieses Muster ist mit einem Testschlüssel unterschrieben, der nicht auf der Vertrauensliste der Demo steht. ' +
                 'Unterschrift und Angaben lassen sich trotzdem prüfen. <a href="' + esc(request.source) + '" target="_blank" rel="noopener">Quelle des Musters</a></p>' : '') +
             '<details class="wallet-details"><summary>Technische Details</summary>' +
                 '<p>Gesamturteil von EU DSS: <code>' + esc(result.dss.indication) + (result.dss.subIndication !== 'null' ? ' / ' + esc(result.dss.subIndication) : '') + '</code></p>' +
-                (failed.length && result.dss.indication === 'PASSED' ? '<p>DSS meldet Anfragebezug, fehlenden Besitznachweis und hier auch das Ablaufdatum nicht als Fehler. Diese Punkte prüft der Demo-Dienst selbst.</p>' : '') +
+                (open.length && result.dss.indication === 'PASSED' ? '<p>DSS meldet hier trotzdem PASSED. Das Problem findet erst die zusätzliche Prüfung der Demo.</p>' : '') +
                 '<pre tabindex="0">' + esc(JSON.stringify(result, null, 2)) + '</pre></details>';
     }
 
@@ -154,17 +176,18 @@
 
     $('ownForm').addEventListener('submit', function (e) {
         e.preventDefault();
+        selected = -1;
         markSelected(-1);
         run({
             title: 'Eigener Nachweis', credential: $('ownCredential').value,
             nonce: $('ownNonce').value.trim() || undefined, audience: $('ownAudience').value.trim() || undefined
-        }, null, true);
+        }, true);
     });
 
     async function detectService() {
         if (!/^https?:$/.test(location.protocol) || /\.github\.io$/i.test(location.hostname)) return;
         try {
-            var response = await fetch(API + 'health');
+            var response = await fetch(API + 'health', { signal: AbortSignal.timeout(4000) });
             live = response.ok && (await response.json()).status === 'ok';
         } catch (e) { /* ohne Dienst bleiben die aufgezeichneten Ergebnisse */ }
         $('ownForm').hidden = !live;
@@ -177,8 +200,12 @@
         nav.classList.toggle('open', open);
     }
     toggle.addEventListener('click', function () { setNav(toggle.getAttribute('aria-expanded') !== 'true'); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setNav(false); });
+    document.addEventListener('keydown', function (e) { 
+        if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') { setNav(false); toggle.focus(); }
+    });
+    nav.addEventListener('click', function (e) { if (e.target.closest('a')) setNav(false); });
 
     renderSamples();
-    detectService().then(function () { select(0, false); });
+    select(0, false);
+    detectService().then(function () { if (live && selected >= 0) select(selected, false); });
 })();

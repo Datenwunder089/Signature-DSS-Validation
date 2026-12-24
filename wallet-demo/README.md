@@ -35,18 +35,18 @@ Danach http://localhost:3000/wallet.html öffnen. Die API ist unter http://local
 
 Die Signaturen prüft EU DSS 6.5.2. Ein `PASSED` von DSS reicht aber nicht aus. Diese Punkte prüft `CredentialChecker.java` deshalb zusätzlich:
 
-- **Anfragebezug:** DSS meldet Nonce und Empfänger, vergleicht sie aber nicht mit der eigenen Anfrage.
-- **Ablaufdatum:** Fehlt das Feld `nbf` wie in den amtlichen Mustern, überspringt DSS 6.5.2 auch die Prüfung von `exp`.
-- **Aussteller und Art des Nachweises:** DSS bestätigt auch Nachweise anderer Art und solche, die mit dem Schlüssel des Statusdienstes unterschrieben sind.
+- **Anfragebezug:** DSS meldet Nonce, Empfänger, Art und Datum des Besitznachweises, vergleicht sie aber nicht mit der eigenen Anfrage.
+- **Ablaufdatum:** Im Muster des Bundes fehlt das Feld `nbf`, deshalb lassen die Prüfregeln der Demo das zu. Fehlt es, prüft DSS 6.5.2 auch `exp` nicht.
+- **Aussteller und Art des Nachweises:** Ist ein Nachweis von anderer Art oder mit dem Schlüssel des Statusdienstes unterschrieben, meldet DSS trotzdem `PASSED`. Der Fehler steht nur in der Einstufung (Qualification).
 - **Statusangabe und Besitznachweis:** Fehlen sie, gibt DSS nur eine Warnung aus.
 - **Vertrauensliste:** DSS übernimmt standardmäßig auch falsch unterschriebene Listen. Der Dienst startet damit nicht.
 
 ## Grenzen
 
 - Statuslisten ruft der Dienst nicht aus dem Internet ab. Bekannt ist nur die mitgelieferte Testliste.
-- Bei mdoc wird der Besitz nicht geprüft, dafür fehlt die Verbindung zu einer echten Wallet.
+- Bei mdoc wird der Besitz nicht geprüft, dafür fehlt die Verbindung zu einer echten Wallet. Solche Nachweise enden immer mit „nicht bestätigt“.
 - Die Vertrauensliste wird nur beim Start geladen.
-- Die Prüfregeln (`policy.xml`) sind gegenüber dem DSS-Standard gelockert, weil sonst auch die amtlichen Muster durchfallen. Die Änderungen stehen am Anfang der Datei.
+- Die Prüfregeln (`policy.xml`) sind gegenüber dem DSS-Standard gelockert, weil sonst auch amtliche Muster durchfallen. Die Änderungen stehen am Anfang der Datei.
 
 ## Herkunft der Muster
 
@@ -60,4 +60,4 @@ Die Signaturen prüft EU DSS 6.5.2. Ein `PASSED` von DSS reicht aber nicht aus. 
 node --test wallet-demo/test/service.test.js
 ```
 
-Der Test startet den gebauten Prüfdienst und spielt die Beispiele und 25 weitere Fälschungen und Fehlerfälle durch.
+Der Test startet den gebauten Prüfdienst und spielt die Beispiele und weitere Fälschungen und Fehlerfälle durch.

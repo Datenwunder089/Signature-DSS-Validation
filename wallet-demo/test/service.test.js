@@ -52,12 +52,45 @@ test('Prüfdienst', { skip }, async t => {
 
     await t.test('Unlesbare Eingaben ergeben eine verständliche Meldung', async () => {
         for (const body of ['kein json', '[]', '{}', '{"credential":""}', '{"credential":5}', '{"credential":"ey.ey.ey~"}', '{"credential":"hallo welt!"}',
-            '{"credential":"aGFsbG8="}', '{"credential":"ey","validationTime":"gestern"}']) {
+            '{"credential":"aGFsbG8="}', '{"credential":"ey","validationTime":"gestern"}', '['.repeat(200000)]) {
             const { status, json } = await check(body);
             assert.strictEqual(status, 400, body);
             assert.ok(json.error, body);
         }
         assert.strictEqual((await check({ credential: 'ey' + 'A'.repeat(1100000) })).status, 413);
+    });
+
+    const [issuerJwt] = read('samples.json')[0].credential.split('~');
+    const withDisclosure = json => issuerJwt + '~' + Buffer.from(json).toString('base64url') + '~';
+
+    await t.test('Tief verschachtelte Angaben legen den Dienst nicht lahm', { timeout: 30000 }, async () => {
+        const answers = await Promise.all([12000, 30000, 100000].map(depth =>
+            check({ credential: withDisclosure('["salz","x",' + '['.repeat(depth) + '1' + ']'.repeat(depth) + ']') })));
+        assert.ok(answers.every(a => a.status === 400), JSON.stringify(answers.map(a => a.status)));
+        assert.strictEqual((await check(read('samples.json')[0])).json.result, 'confirmed');
+    });
+
+    await t.test('Zeilenumbrüche aus der Zwischenablage stören nicht', async () => {
+        const sample = read('samples.json')[0];
+        assert.strictEqual((await check({ ...sample, credential: sample.credential.replace(/(.{64})/g, '$1\r\n') })).json.result, 'confirmed');
+    });
+
+    await t.test('Nur Angaben aus dem unterschriebenen Nachweis gelten als echt', async () => {
+        const forged = (await check({ credential: withDisclosure('["salz","family_name","BEISPIEL"]') })).json;
+        assert.deepStrictEqual(forged.claims, [{ name: 'family_name', value: 'BEISPIEL', intact: false }]);
+        const unsigned = (await check(read('test/attacks.json').find(a => a.id === 'unterschrift-entfernt-alg-none'))).json;
+        assert.ok(unsigned.claims.length && unsigned.claims.every(c => !c.intact));
+        assert.ok(unsigned.checks.every(c => c.status !== 'ok'));
+    });
+
+    await t.test('Die Web-App reicht Ergebnisse und Fehler richtig weiter', { skip: fs.existsSync(path.join(root, '../node_modules')) ? false : 'npm install fehlt' }, async t => {
+        const web = spawn('node', [path.join(root, '../server.js')], { env: { ...process.env, PORT: '18100', WALLET_SERVICE_URL: url }, stdio: ['ignore', 'pipe', 'inherit'] });
+        t.after(() => web.kill());
+        await new Promise(resolve => web.stdout.once('data', resolve));
+        const post = body => fetch('http://127.0.0.1:18100/api/v1/credential/validate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        assert.strictEqual((await (await post(read('samples.json')[0])).json()).result, 'confirmed');
+        assert.strictEqual((await post({ credential: 'quatsch!' })).status, 400);
+        for (let i = 0; i < 10; i++) assert.strictEqual((await post({ credential: 'ey' + 'A'.repeat(1500000) })).status, 413);
     });
 });
 

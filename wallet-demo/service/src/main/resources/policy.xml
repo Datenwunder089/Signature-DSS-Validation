@@ -1,8 +1,8 @@
 <ConstraintsParameters Name="Wallet-Demo" xmlns="http://dss.esig.europa.eu/validation/policy">
-    <Description>Standardregeln von DSS 6.5.2 (eaa-constraint.xml) mit fünf Lockerungen. Ohne die ersten vier fallen auch die
-        amtlichen deutschen Muster durch: Signaturformat beliebig (AcceptableFormats), Zertifikatsverweis im Kopf nicht verlangt
-        (SigningCertificatePresent, CertDigestPresent), IssuanceDatePresent und NotBeforePresent nur als Hinweis. Zusätzlich braucht
-        das Zertifikat der Statusliste keine eigene Sperrauskunft, wenn es noRevAvail (RFC 9608) enthält.</Description>
+    <Description>Standardregeln von DSS 6.5.2 (eaa-constraint.xml) mit vier Lockerungen. Ohne die ersten drei fallen auch
+        amtliche deutsche Muster durch: Signaturformat beliebig (AcceptableFormats), Zertifikatsverweis im Kopf nicht verlangt
+        (SigningCertificatePresent), fehlendes „gültig ab“ nur als Hinweis (NotBeforePresent). Zusätzlich braucht das Zertifikat
+        der Statusliste keine eigene Sperrauskunft, wenn es noRevAvail (RFC 9608) enthält.</Description>
     <SignatureConstraints>
         <StructuralValidation Level="WARN" />
         <AcceptablePolicies Level="FAIL">
@@ -114,7 +114,7 @@
             <UnicitySigningCertificate Level="WARN" />
             <SigningCertificateRefersCertificateChain Level="WARN" />
             <SigningCertificateDigestAlgorithm Level="WARN" />
-            <CertDigestPresent Level="INFORM" />
+            <CertDigestPresent Level="FAIL" />
             <CertDigestMatch Level="FAIL" />
             <IssuerSerialMatch Level="WARN" />
             <KeyIdentifierMatch Level="WARN" />
@@ -345,7 +345,7 @@
             <Id>*</Id>
         </AttestationType>
         <AttestationTypeIntegrityPresent Level="WARN" />
-        <IssuanceDatePresent Level="INFORM" />
+        <IssuanceDatePresent Level="FAIL" />
         <NotBeforePresent Level="INFORM" />
         <ExpirationPresent Level="FAIL" />
         <NotExpired Level="FAIL" />

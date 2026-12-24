@@ -815,7 +815,7 @@
         "properties": {
           "result": {
             "type": "string",
-            "description": "confirmed: alle sechs Prüfungen bestanden. rejected: mindestens eine nicht bestanden. unconfirmed: mindestens eine offen. Nur confirmed akzeptieren.",
+            "description": "confirmed: alle sechs Prüfungen und EU DSS bestätigen den Nachweis. rejected: mindestens eine Prüfung nicht bestanden. unconfirmed: etwas ist offen. Nur confirmed akzeptieren.",
             "enum": [
               "confirmed",
               "rejected",
@@ -829,7 +829,7 @@
           },
           "type": {
             "type": "string",
-            "description": "Art des Nachweises",
+            "description": "Art des Nachweises, \"null\" wenn sie fehlt",
             "example": "urn:eudi:pid:de:1"
           },
           "validationTime": {
@@ -882,7 +882,8 @@
                   "example": "MUSTERMANN"
                 },
                 "intact": {
-                  "type": "boolean"
+                  "type": "boolean",
+                  "description": "true, wenn die Angabe vom Unterzeichner des Nachweises stammt und unverändert ist"
                 }
               }
             }

@@ -5,9 +5,9 @@ import eu.europa.esig.dss.attestation.revocation.source.OnlineAttestationRevocat
 import eu.europa.esig.dss.diagnostic.AttestationRevocationWrapper;
 import eu.europa.esig.dss.diagnostic.AttestationWrapper;
 import eu.europa.esig.dss.diagnostic.SignatureWrapper;
-import eu.europa.esig.dss.diagnostic.claim.ClaimWrapper;
 import eu.europa.esig.dss.diagnostic.jaxb.XmlDigestMatcher;
 import eu.europa.esig.dss.diagnostic.jaxb.XmlDisclosableClaim;
+import eu.europa.esig.dss.enumerations.AttestationProfile;
 import eu.europa.esig.dss.enumerations.AttestationQualification;
 import eu.europa.esig.dss.enumerations.AttestationStatus;
 import eu.europa.esig.dss.enumerations.DigestMatcherType;
@@ -42,6 +42,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * Lässt DSS einen Personenausweis-Nachweis (PID) aus der Wallet prüfen und fasst das Ergebnis in sechs Einzelprüfungen zusammen.
@@ -50,6 +51,8 @@ import java.util.Set;
 final class CredentialChecker {
 
     private static final Set<String> PID_TYPES = Set.of("urn:eudi:pid:de:1", "urn:eudi:pid:1", "eu.europa.ec.eudi.pid.1");
+    /** Diese Felder muss der Aussteller offen in den Nachweis schreiben, sie dürfen nicht als freigebbare Angabe auftauchen (SD-JWT VC). */
+    private static final Set<String> NOT_DISCLOSABLE = Set.of("iss", "nbf", "exp", "cnf", "vct", "vct#integrity", "status", "_sd", "_sd_alg", "...");
     private static final String STATUS_URL = "https://status.wallet-demo.example/pid/1";
     private static final DateTimeFormatter GERMAN = DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm 'Uhr'").withZone(ZoneId.of("Europe/Berlin"));
 
@@ -104,7 +107,7 @@ final class CredentialChecker {
             validator.setAttestationRevocationSource(new OnlineAttestationRevocationSource(statusLists));
             validator.setValidationTime(time);
             reports = validator.validateDocument(new InMemoryDocument(policy));
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | StackOverflowError e) { // DSS steigt in verschachtelte Angaben ohne Begrenzung ab
             throw new IllegalArgumentException("Das ist kein lesbarer Wallet-Nachweis (SD-JWT VC oder mdoc).", e);
         }
         List<AttestationWrapper> attestations = reports.getDiagnosticData().getAttestations();
@@ -116,8 +119,11 @@ final class CredentialChecker {
 
     private Map<String, Object> summarize(AttestationWrapper pid, SimpleReport report, Date time, String nonce, String audience) {
         String id = report.getFirstAttestationId();
-        List<Check> checks = List.of(signature(pid), issuer(pid), data(pid),
-                validity(pid, time), status(pid), holder(pid, report, id, nonce, audience));
+        Check signature = signature(pid);
+        boolean signed = signature.status.equals("ok");
+        List<Check> checks = Stream.of(signature, issuer(pid), data(pid), validity(pid, time), status(pid, time), holder(pid, report, id, time, nonce, audience))
+                .map(c -> signed || !c.status.equals("ok") ? c : new Check(c.id, "unknown", "Ohne gültige Unterschrift des Ausstellers nicht aussagekräftig."))
+                .toList();
 
         // Einstufung „PID“ vergibt DSS nur, wenn der Aussteller auf einer PID-Liste steht
         boolean passed = report.getIndication(id) == Indication.PASSED
@@ -126,19 +132,15 @@ final class CredentialChecker {
                 : passed && checks.stream().allMatch(c -> c.status.equals("ok")) ? "confirmed" : "unconfirmed";
 
         List<Map<String, Object>> claims = new ArrayList<>();
-        for (ClaimWrapper claim : pid.getSelectiveDisclosures()) {
-            claims.add(ordered("name", claim.getName(), "value", claim.getDisplayValue(), "intact", true));
-        }
         for (XmlDigestMatcher digest : disclosed(pid)) {
-            if (!digest.isDataFound() || !digest.isDataIntact()) {
-                XmlDisclosableClaim claim = digest.getDisclosableClaim();
-                claims.add(ordered("name", claim == null ? "?" : claim.getName(), "value", claim == null ? "" : claim.getValue(), "intact", false));
-            }
+            XmlDisclosableClaim claim = digest.getDisclosableClaim();
+            claims.add(ordered("name", claim == null ? "?" : claim.getName(), "value", claim == null ? "" : claim.getValue(),
+                    "intact", signed && digest.isDataFound() && digest.isDataIntact()));
         }
         return ordered(
                 "result", result,
                 "format", String.valueOf(pid.getAttestationProfile()),
-                "type", type(pid),
+                "type", String.valueOf(type(pid)),
                 "validationTime", time.toInstant().toString(),
                 "checks", checks.stream().map(c -> ordered("id", c.id, "status", c.status, "text", c.text)).toList(),
                 "claims", claims,
@@ -152,21 +154,22 @@ final class CredentialChecker {
     private static Check signature(AttestationWrapper pid) {
         List<SignatureWrapper> signatures = pid.getAttestationSignatures();
         boolean ok = !signatures.isEmpty() && signatures.stream().allMatch(s -> s.isSignatureIntact() && s.isSignatureValid());
-        return ok ? new Check("signature", "ok", "Die Unterschrift des Ausstellers ist unversehrt.")
-                : new Check("signature", "failed", "Die Unterschrift des Ausstellers ist ungültig.");
+        return ok ? new Check("signature", "ok", "Die Unterschrift ist unversehrt. Wer unterschrieben hat, zeigt der nächste Punkt.")
+                : new Check("signature", "failed", "Die Unterschrift ist ungültig.");
     }
 
     private static Check issuer(AttestationWrapper pid) {
         List<SignatureWrapper> signatures = pid.getAttestationSignatures();
         String name = signatures.isEmpty() || signatures.get(0).getSigningCertificate() == null ? "unbekannt"
                 : signatures.get(0).getSigningCertificate().getCommonName();
-        if (!PID_TYPES.contains(type(pid))) {
+        if (type(pid) == null || !PID_TYPES.contains(type(pid))) {
             return new Check("issuer", "unknown", "Kein Personenausweis-Nachweis (PID). Nur für diesen Typ ist eine Ausstellerliste hinterlegt.");
         }
         boolean listed = !signatures.isEmpty() && signatures.stream().allMatch(s -> s.isTrustedChain() && s.getCertificateChain().stream()
                 .anyMatch(c -> c.isTrusted() && c.getTrustedEntityServices().stream().anyMatch(e -> e.getType().endsWith("/PID/Issuance"))));
-        return listed ? new Check("issuer", "ok", "„" + name + "“ steht auf der Vertrauensliste der Demo.")
-                : new Check("issuer", "unknown", "Nicht vertrauenswürdig: „" + name + "“ steht nicht auf der Vertrauensliste der Demo.");
+        return listed ? new Check("issuer", "ok", "„" + name + "“ ist auf der Vertrauensliste der Demo als Aussteller eingetragen.")
+                : new Check("issuer", "unknown", "Nicht vertrauenswürdig: Der Schlüssel gehört zu keinem Aussteller auf der Vertrauensliste der Demo. "
+                        + "Der Name „" + name + "“ allein beweist nichts.");
     }
 
     private static Check data(AttestationWrapper pid) {
@@ -174,11 +177,15 @@ final class CredentialChecker {
         if (digests.isEmpty()) {
             return new Check("data", "unknown", "Der Nachweis enthält keine freigegebenen Angaben.");
         }
+        if (pid.getAttestationProfile() == AttestationProfile.SD_JWT_VC && digests.stream()
+                .anyMatch(d -> d.getDisclosableClaim() != null && NOT_DISCLOSABLE.contains(d.getDisclosableClaim().getName()))) {
+            return new Check("data", "failed", "Der Nachweis widerspricht sich: Eine Angabe überschreibt ein technisches Feld.");
+        }
         return intact(digests) ? new Check("data", "ok", "Alle freigegebenen Angaben stimmen mit dem signierten Original überein.")
                 : new Check("data", "failed", "Mindestens eine Angabe wurde nachträglich verändert oder hinzugefügt.");
     }
 
-    /** Eigene Prüfung: Fehlt das Feld „nbf“ wie in den amtlichen Mustern, überspringt DSS auch die Prüfung des Ablaufdatums. */
+    /** Eigene Prüfung: Die Regeln erlauben ein fehlendes „nbf“ wie im Muster des Bundes, und dann prüft DSS auch das Ablaufdatum nicht. */
     private static Check validity(AttestationWrapper pid, Date time) {
         Date from = pid.getNotBefore() != null ? pid.getNotBefore() : pid.getIssuedAt();
         Date until = pid.getExpiration();
@@ -194,9 +201,9 @@ final class CredentialChecker {
         return new Check("validity", "ok", "Gültig bis " + GERMAN.format(until.toInstant()) + ".");
     }
 
-    private static Check status(AttestationWrapper pid) {
+    private static Check status(AttestationWrapper pid, Date time) {
         List<AttestationRevocationWrapper> answers = pid.getAttestationRevocations();
-        if (answers.isEmpty()) {
+        if (answers.isEmpty() || pid.getStatusIndex() != null && pid.getStatusIndex() < 0) {
             return new Check("status", "unknown", pid.getStatusUri() == null && pid.getIdentifierListUri() == null
                     ? "Der Nachweis nennt keine Statusliste, ein Widerruf ist nicht prüfbar."
                     : "Die Statusliste des Ausstellers ist in der Demo nicht verfügbar, ein Widerruf ist nicht prüfbar.");
@@ -204,21 +211,31 @@ final class CredentialChecker {
         if (!answers.stream().allMatch(a -> a.isSignatureIntact() && a.isSignatureValid() && a.isTrustedChain() && a.getSubjectMatch())) {
             return new Check("status", "unknown", "Die Statusliste ist nicht vertrauenswürdig.");
         }
+        if (!answers.stream().allMatch(a -> a.getExpirationTime() != null && time.before(a.getExpirationTime()))) {
+            return new Check("status", "unknown", "Die Statusliste ist abgelaufen, ein Widerruf ist nicht prüfbar.");
+        }
         if (answers.stream().allMatch(a -> a.getStatus() == AttestationStatus.VALID)) {
             return new Check("status", "ok", "Laut Statusliste nicht widerrufen.");
         }
         return new Check("status", "failed", "Laut Statusliste widerrufen oder ausgesetzt.");
     }
 
-    private static Check holder(AttestationWrapper pid, SimpleReport report, String id, String nonce, String audience) {
+    private static Check holder(AttestationWrapper pid, SimpleReport report, String id, Date time, String nonce, String audience) {
         SignatureWrapper proof = pid.getKeyBindingSignature();
         if (proof == null) {
             return new Check("holder", "unknown", "Kein Besitznachweis enthalten. Es ist offen, ob der Nachweis dem Absender gehört.");
+        }
+        if (pid.getAttestationProfile() == AttestationProfile.ISO_IEC_MDOC) { // dafür bräuchte DSS die Sitzungsdaten der Wallet-Verbindung
+            return new Check("holder", "unknown", "Bei Nachweisen im Format mdoc prüft die Demo den Besitz nicht.");
         }
         var proofReport = report.getAttestationKeyBindingSignature(id);
         if (!proof.isSignatureIntact() || !proof.isSignatureValid() || !intact(proof.getDigestMatchers())
                 || proofReport == null || proofReport.getIndication() != Indication.TOTAL_PASSED) {
             return new Check("holder", "failed", "Der Besitznachweis ist ungültig.");
+        }
+        Date issued = pid.getKeyBindingSignatureIssuanceTime();
+        if (!"application/kb+jwt".equals(proof.getSignatureType()) || issued == null || issued.toInstant().minusSeconds(300).isAfter(time.toInstant())) {
+            return new Check("holder", "failed", "Der Besitznachweis hat die falsche Art oder ein Datum in der Zukunft.");
         }
         if (nonce == null || audience == null) {
             return new Check("holder", "unknown", "Der Besitznachweis ist unversehrt. Ohne die ursprüngliche Anfrage ist offen, ob er dazu gehört.");
@@ -226,7 +243,7 @@ final class CredentialChecker {
         if (!nonce.equals(pid.getKeyBindingSignatureNonce()) || !audience.equals(pid.getKeyBindingSignatureAudience())) {
             return new Check("holder", "failed", "Der Besitznachweis gehört zu einer anderen Anfrage.");
         }
-        return new Check("holder", "ok", "Der Inhaber hat genau diese Anfrage mit seiner Wallet beantwortet.");
+        return new Check("holder", "ok", "Der Besitznachweis passt genau zu dieser Anfrage.");
     }
 
     /** Prüfsummen ohne passende Angabe (ORPHAN) zählen nicht: Das sind Angaben, die der Inhaber bewusst nicht freigegeben hat. */
@@ -246,12 +263,12 @@ final class CredentialChecker {
         if (credential == null || credential.isBlank()) {
             throw new IllegalArgumentException("Das Feld „credential“ fehlt.");
         }
-        String value = credential.strip();
+        String value = credential.replaceAll("\\s", ""); // Zeilenumbrüche vom Kopieren aus Mails oder PDFs
         if (value.startsWith("ey")) {
             return new InMemoryDocument(value.getBytes(StandardCharsets.US_ASCII), "nachweis.sd-jwt");
         }
         try {
-            String plain = value.replaceAll("[\\s=]", "").replace('-', '+').replace('_', '/');
+            String plain = value.replace("=", "").replace('-', '+').replace('_', '/');
             return new InMemoryDocument(Base64.getDecoder().decode(plain), "nachweis.mdoc");
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("Der Nachweis ist weder SD-JWT noch Base64.");

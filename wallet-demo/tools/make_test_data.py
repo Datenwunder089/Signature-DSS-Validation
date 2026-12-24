@@ -105,16 +105,16 @@ holder_jwk = {'kty': 'EC', 'crv': 'P-256', 'x': b64(numbers.x.to_bytes(32, 'big'
 
 
 def presentation(key=pid_key, cert=pid_cert, expires=EXPIRES, index=5, forge=None, holder_proof=True, extra=None, change=None,
-                 proof_key=holder_key, proof=None):
+                 proof_key=holder_key, proof=None, proof_type='kb+jwt', signed_extra=None):
     disclosures = {name: b64(js([b64(os.urandom(16)), name, value]))
-                   for name, value in [('given_name', 'ERIKA'), ('family_name', 'MUSTERMANN'), ('birthdate', '1984-01-26')]}
+                   for name, value in [('given_name', 'ERIKA'), ('family_name', 'MUSTERMANN'), ('birthdate', '1984-01-26'), *(signed_extra or {}).items()]}
     payload = {'iss': 'https://pid.wallet-demo.example', 'vct': 'urn:eudi:pid:de:1', 'iat': ISSUED, 'exp': expires,
                'cnf': {'jwk': holder_jwk}, 'status': {'status_list': {'idx': index, 'uri': STATUS_URL}}, '_sd_alg': 'sha-256',
                '_sd': sorted(b64(hashlib.sha256(d.encode()).digest()) for d in disclosures.values())}
     for name, value in (change or {}).items():
         payload.pop(name) if value is None else payload.update({name: value})
     jwt = sign(key, {'alg': 'ES256', 'typ': 'dc+sd-jwt', 'x5c': x5c(cert)}, js(payload))
-    shown = [disclosures['given_name'], disclosures['family_name']]  # das Geburtsdatum gibt der Inhaber nicht frei
+    shown = [disclosures['given_name'], disclosures['family_name'], *(disclosures[name] for name in signed_extra or {})]  # das Geburtsdatum gibt der Inhaber nicht frei
     if forge:
         shown[1] = b64(js([b64(os.urandom(16)), 'family_name', forge]))
     if extra:
@@ -123,7 +123,7 @@ def presentation(key=pid_key, cert=pid_cert, expires=EXPIRES, index=5, forge=Non
     if not holder_proof:
         return text
     # Auch ein Fälscher kann als Inhaber neu unterschreiben, deshalb passt der Besitznachweis immer zum gezeigten Inhalt
-    return text + sign(proof_key, {'alg': 'ES256', 'typ': 'kb+jwt'}, js({
+    return text + sign(proof_key, {'alg': 'ES256', 'typ': proof_type}, js({
         'iat': CHECK - 60, 'aud': AUDIENCE, 'nonce': NONCE, 'sd_hash': b64(hashlib.sha256(text.encode()).digest()), **(proof or {})}))
 
 
@@ -173,13 +173,18 @@ attacks = [
     attack('unterschrift-entfernt-alg-none', None, 'signature', '~'.join([b64(js({'alg': 'none', 'typ': 'dc+sd-jwt'})) + '.' + body + '.', *rest])),
     attack('angabe-hinzugefuegt', 'rejected', 'data', presentation(extra=['age_over_18', True])),
     attack('namensfeld-doppelt', 'rejected', 'data', presentation(extra=['family_name', 'BEISPIEL'])),
+    attack('ablaufdatum-als-freigebbare-angabe', 'rejected', 'data', presentation(signed_extra={'exp': ts(2099, 1, 1)})),
     attack('selbst-ausgestellt', 'unconfirmed', 'issuer', presentation(self_key, self_cert)),
     attack('zertifikat-des-ausstellers-mit-fremdem-schluessel', 'rejected', 'signature', presentation(self_key, pid_cert)),
     attack('vom-statusdienst-statt-vom-aussteller', None, 'issuer', presentation(status_key, status_cert)),
     attack('anderer-nachweistyp', 'unconfirmed', 'issuer', presentation(change={'vct': 'urn:example:hundemarke'})),
+    attack('ohne-nachweistyp', 'unconfirmed', 'issuer', presentation(change={'vct': None})),
+    attack('nachweistyp-ist-zahl', None, 'issuer', presentation(change={'vct': 5})),
     attack('ohne-statusangabe', 'unconfirmed', 'status', presentation(change={'status': None})),
     attack('fremde-statusliste', 'unconfirmed', 'status', presentation(change={'status': {'status_list': {'idx': 5, 'uri': 'https://status.example.org/1'}}})),
+    attack('statusliste-abgelaufen', 'rejected', 'status', good, validationTime='2036-10-02T00:00:00Z'),
     attack('index-ausserhalb-der-statusliste', None, 'status', presentation(index=9999)),
+    attack('index-der-statusliste-negativ', 'unconfirmed', 'status', presentation(index=-1)),
     attack('ohne-ablaufdatum', 'unconfirmed', 'validity', presentation(change={'exp': None})),
     attack('noch-nicht-gueltig', 'rejected', 'validity', presentation(change={'nbf': CHECK + 3600})),
     attack('ausgestellt-in-der-zukunft', 'rejected', 'validity', presentation(change={'iat': CHECK + 3600})),
@@ -189,6 +194,8 @@ attacks = [
     attack('besitznachweis-aus-anderem-nachweis', 'rejected', 'holder', no_proof + presentation().rsplit('~', 1)[1]),
     attack('angabe-nach-dem-besitznachweis-entfernt', 'rejected', 'holder', '~'.join([issuer_jwt, rest[0], rest[-1]])),
     attack('ohne-schluessel-des-inhabers', None, 'holder', presentation(change={'cnf': None})),
+    attack('besitznachweis-von-falscher-art', 'rejected', 'holder', presentation(proof_type='jwt')),
+    attack('besitznachweis-aus-der-zukunft', 'rejected', 'holder', presentation(proof={'iat': CHECK + 3600})),
     attack('falsche-nonce', 'rejected', 'holder', good, nonce='andere'),
     attack('falscher-empfaenger', 'rejected', 'holder', good, audience='andere'),
     attack('ohne-anfragedaten', 'unconfirmed', 'holder', good, nonce=None, audience=None),

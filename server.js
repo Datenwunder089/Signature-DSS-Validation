@@ -168,7 +168,11 @@ app.get('/api/v1/credential/health', async function (req, res) {
 });
 
 app.post('/api/v1/credential/validate', async function (req, res) {
-    var answer = await callWalletService('/validate', { method: 'POST', body: JSON.stringify(req.body) });
+    var body = JSON.stringify(req.body);
+    if (Buffer.byteLength(body) > 1024 * 1024) {
+        return res.status(413).json({ error: 'Der Nachweis ist zu groß (maximal 1 MB).', code: 'CREDENTIAL_TOO_LARGE' });
+    }
+    var answer = await callWalletService('/validate', { method: 'POST', body: body });
     if (answer.body.error && !answer.body.code) answer.body.code = 'CREDENTIAL_ERROR';
     res.status(answer.status).json(answer.body);
 });

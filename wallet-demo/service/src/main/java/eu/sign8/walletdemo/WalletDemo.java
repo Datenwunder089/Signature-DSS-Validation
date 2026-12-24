@@ -48,7 +48,7 @@ public final class WalletDemo {
                 send(exchange, 200, checker.check(JsonUtil.parseJson(new String(body, StandardCharsets.UTF_8))));
             } catch (JoseException | IllegalArgumentException e) {
                 send(exchange, 400, Map.of("error", e instanceof JoseException ? "Die Anfrage ist kein gültiges JSON." : e.getMessage()));
-            } catch (Exception e) {
+            } catch (Exception | StackOverflowError e) { // auch JsonUtil kann an tiefer Verschachtelung scheitern
                 e.printStackTrace();
                 send(exchange, 500, Map.of("error", "Die Prüfung ist fehlgeschlagen."));
             }
