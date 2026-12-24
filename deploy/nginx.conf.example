@@ -13,6 +13,7 @@
 #   1. Diese Dateien nach /var/www/signature-dss-validation kopieren (Ordner beibehalten):
 #        index.html  app.js  styles.css  api/match-logic.js  docs/  LICENSE  THIRD-PARTY-NOTICES
 #        wallet.html  wallet-demo/wallet.css  wallet-demo/wallet.js  wallet-demo/data.js
+#        wallet-demo/simulator.html  wallet-demo/simulator.js  wallet-demo/vendor/qrcode.js
 #      Die Wallet-Demo zeigt damit aufgezeichnete Ergebnisse. Live prüft sie nur mit Variante B.
 #   2. Diese Datei nach /etc/nginx/conf.d/signature-dss-validation.conf kopieren
 #   3. server_name und die beiden Zertifikatspfade anpassen
@@ -79,7 +80,10 @@ server {
     #     proxy_set_header X-Forwarded-Proto $scheme;
     # }
     #
-    # location ~ ^/api/v1/(validate|match|credential)(/|$) {
+    # (Die Wallet-Demo fragt ihren Stand alle 1,5 Sekunden ab, deshalb gilt die Begrenzung dort nur für
+    #  neue Anfragen und Antworten.)
+    #
+    # location ~* ^/api/v1/(presentation/?$|(validate|match|credential|presentation/response)(/|$)) {
     #     limit_req zone=dss_validate burst=10 nodelay;
     #     limit_req_status 429;
     #     client_max_body_size 15m;

@@ -7,6 +7,7 @@ const swaggerUi = require('swagger-ui-express');
 const openApiSpec = require('./api/openapi.json');
 const { version } = require('./package.json');
 const { checkAdditions, buildMatchResponse, buildValidationSummary } = require('./api/match-logic');
+const presentation = require('./wallet-demo/presentation');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -176,6 +177,10 @@ app.post('/api/v1/credential/validate', async function (req, res) {
     if (answer.body.error && !answer.body.code) answer.body.code = 'CREDENTIAL_ERROR';
     res.status(answer.status).json(answer.body);
 });
+
+app.use('/api/v1/presentation', presentation(function (request) {
+    return callWalletService('/validate', { method: 'POST', body: JSON.stringify(request) });
+}));
 
 app.listen(PORT, process.env.HOST, function () {
     console.log('SIGN8 Signature-DSS-Validation API running on port ' + PORT);

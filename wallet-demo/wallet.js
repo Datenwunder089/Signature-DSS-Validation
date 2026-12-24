@@ -1,5 +1,5 @@
 /**
- * Wallet-Demo: zeigt, wie Nachweise aus der EUDI-Wallet geprüft werden.
+ * Wallet-Demo: Ausweisen per QR-Code mit einer simulierten Wallet und einzelne Prüffälle zum Anklicken.
  * Läuft der Prüfdienst (siehe wallet-demo/README.md), wird live geprüft. Sonst erscheinen die
  * aufgezeichneten Ergebnisse aus data.js, die derselbe Dienst vorher erzeugt hat.
  */
@@ -7,15 +7,18 @@
     'use strict';
 
     var API = '/api/v1/credential/';
+    var REQUESTS = '/api/v1/presentation';
     var demo = window.WALLET_DEMO;
     var $ = function (id) { return document.getElementById(id); };
+    var hosted = /^https?:$/.test(location.protocol) && !demo.preview; // sonst als einzelne Datei geöffnet
     var live = false;
     var current = 0;
     var selected = 0;
 
     var CHECKS = {
         signature: 'Unterschrift', issuer: 'Aussteller', data: 'Angaben unverändert',
-        validity: 'Gültigkeit', status: 'Nicht widerrufen', holder: 'Gehört dem Absender'
+        validity: 'Gültigkeit', status: 'Nicht widerrufen', holder: 'Gehört dem Absender',
+        request: 'Angefragte Angaben'
     };
     var STATES = { ok: 'Bestanden', failed: 'Nicht bestanden', unknown: 'Nicht bestätigt' };
     var RESULTS = {
@@ -130,15 +133,17 @@
         if (result) render(request, result, true);
         else if (request.recorded) render(request, request.recorded, false, error);
         else renderError(error);
-        if (byUser) {
-            var top = $('walletResultTitle').getBoundingClientRect().top;
-            if (top > window.innerHeight * 0.6 || top < 0) $('walletResult').scrollIntoView();
-            $('walletAnnouncement').textContent = $('walletResultTitle').textContent + '. ' + $('walletResultBody').querySelector('.status-label').textContent;
-        }
+        if (byUser) announceResult();
     }
 
-    function renderError(message) {
-        $('walletResultTitle').textContent = 'Ergebnis: Eigener Nachweis';
+    function announceResult() {
+        var top = $('walletResultTitle').getBoundingClientRect().top;
+        if (top > window.innerHeight * 0.6 || top < 0) $('walletResult').scrollIntoView();
+        $('walletAnnouncement').textContent = $('walletResultTitle').textContent + '. ' + $('walletResultBody').querySelector('.status-label').textContent;
+    }
+
+    function renderError(message, title) {
+        $('walletResultTitle').textContent = 'Ergebnis: ' + (title || 'Eigener Nachweis');
         $('walletResultBody').innerHTML = '<div class="overall-status status-warning">' + icon('unknown') +
             '<div class="status-body"><p class="status-label">Prüfung nicht möglich</p><p class="status-desc">' + esc(message) + '</p></div></div>';
     }
@@ -152,7 +157,7 @@
         $('walletResultBody').innerHTML =
             '<p class="wallet-origin">' + (problem ? esc(problem) + '<br>' : '') + (isLive ? '<strong>Live geprüft</strong> mit EU DSS 6.5.2'
                 : '<strong>Aufgezeichnetes Ergebnis</strong> einer Prüfung mit EU DSS 6.5.2 vom ' + esc(dateTime(demo.recordedAt))) +
-                '. Prüfzeitpunkt: ' + esc(dateTime(result.validationTime)) + '.' + (request.recorded ? '<br>Testdaten, keine echte Person.' : '') + '</p>' +
+                '. Prüfzeitpunkt: ' + esc(dateTime(result.validationTime)) + '.' + (request.recorded || request.simulated ? '<br>Testdaten, keine echte Person.' : '') + '</p>' +
             '<div class="overall-status ' + view.cls + '">' + icon(view.icon) + '<div class="status-body"><p class="status-label">' + view.label + '</p>' +
                 '<p class="status-desc">' + text + '</p></div></div>' +
             '<ul class="wallet-checks">' + result.checks.map(function (check) {
@@ -172,6 +177,154 @@
                 '<pre tabindex="0">' + esc(JSON.stringify(result, null, 2)) + '</pre></details>';
     }
 
+    // ── Ausweisen per QR-Code ────────────────────────────────
+    // Mit Server kommt jede Anfrage frisch von dort und die Antwort wird live geprüft.
+    // Ohne Server entscheidet nur die Test-Wallet auf dieser Seite, dazu gibt es das aufgezeichnete Ergebnis.
+
+    var session = null; // laufende Anfrage, jede neue ersetzt die alte
+
+    function stopSession() {
+        if (!session) return;
+        clearInterval(session.clock);
+        clearTimeout(session.poll);
+        session.wallet.close();
+        session = null;
+    }
+
+    function qrState(state, text) {
+        $('qrPanel').dataset.state = state;
+        $('qrState').textContent = text;
+        $('qrNew').hidden = /^(loading|waiting|opened|checking)$/.test(state);
+        $('qrOpen').hidden = state !== 'waiting';
+        if (state !== 'waiting') $('qrTime').textContent = $('qrHint').textContent = '';
+    }
+
+    function drawQr(text) {
+        var qr = window.qrcode(0, 'M');
+        qr.addData(text);
+        qr.make();
+        $('qrCode').innerHTML = qr.createSvgTag({ scalable: true, margin: 8, alt: 'QR-Code für die Wallet' });
+    }
+
+    function hint(url) {
+        if (!live) return hosted ? 'Mit dem Handy gescannt öffnet der Code eine Test-Wallet zum Ansehen. Das Ergebnis erscheint hier nur mit der Test-Wallet auf dieser Seite.'
+            : 'In dieser Vorschau ist der Code nur zum Ansehen. Nutzen Sie die Test-Wallet auf dieser Seite.';
+        var host = new URL(url).hostname;
+        if (/^(localhost|127\.0\.0\.1)$/.test(host)) return 'Unter dieser Adresse erreicht Ihr Handy die Seite nicht. Nutzen Sie die Test-Wallet auf dieser Seite.';
+        return 'Scannen Sie den Code mit der Kamera Ihres Handys oder nutzen Sie die Test-Wallet auf dieser Seite.' +
+            (/^[\d.]+$/.test(host) ? ' Das Handy muss im selben WLAN sein.' : '');
+    }
+
+    async function startSession(focus) {
+        stopSession();
+        current++; // laufende Einzelprüfung verwerfen
+        $('phonePanel').hidden = false;
+        $('walletResult').hidden = true;
+        qrState('loading', 'QR-Code wird erstellt …');
+        var mine = session = { wallet: { close: function () {} } };
+        var created = null;
+        if (live) {
+            try {
+                var response = await fetch(REQUESTS, { method: 'POST', signal: AbortSignal.timeout(10000) });
+                created = await response.json();
+                if (!response.ok) throw new Error(created.error);
+            } catch (e) {
+                if (session !== mine) return;
+                $('qrCode').innerHTML = $('phone').innerHTML = '';
+                $('phonePanel').hidden = true;
+                return qrState('ended', 'Der QR-Code konnte nicht erstellt werden. Bitte versuchen Sie es später erneut.');
+            }
+            if (session !== mine) return;
+        }
+        var url = created ? created.walletUrl : hosted ? new URL('wallet-demo/simulator.html', location.href).href : 'SIGN8 Wallet-Demo, nur zum Ansehen';
+        drawQr(url);
+        qrState('waiting', 'Warten auf die Wallet …');
+        $('qrHint').textContent = hint(url);
+        mine.wallet = window.WalletSimulator($('phone'), {
+            requestId: created && created.requestId,
+            onScan: function () { mine.scannedHere = true; opened(mine); },
+            onAnswer: function (card) { if (created) poll(mine); else answeredOffline(card); }
+        });
+        if (created) {
+            mine.id = created.transactionId;
+            mine.until = Date.now() + created.expiresIn * 1000;
+            mine.clock = setInterval(function () { tick(mine); }, 1000);
+            tick(mine);
+            mine.poll = setTimeout(function () { poll(mine); }, 1500);
+        }
+        if (focus) $('qrState').scrollIntoView({ block: 'nearest' });
+    }
+
+    function tick(mine) {
+        var left = Math.max(0, Math.round((mine.until - Date.now()) / 1000));
+        if ($('qrPanel').dataset.state === 'waiting') $('qrTime').textContent = 'Gültig noch ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' Minuten';
+        if (!left && /^(waiting|opened)$/.test($('qrPanel').dataset.state)) expired(mine);
+    }
+
+    function expired(mine) {
+        mine.wallet.message('Zu spät', 'Die Anfrage ist abgelaufen. Es wurden keine Daten geteilt.');
+        finish('Der QR-Code ist abgelaufen.');
+    }
+
+    function opened(mine) {
+        qrState('opened', mine.scannedHere ? 'Wallet verbunden. Bitte dort freigeben.' : 'Ihr Handy ist verbunden. Bitte dort freigeben.');
+        if (!mine.scannedHere) mine.wallet.message('Anderes Gerät verbunden', 'Ein Handy hat den QR-Code gescannt. Weiter geht es dort.');
+    }
+
+    function finish(text) {
+        stopSession();
+        qrState('ended', text);
+    }
+
+    // Den Stand kennt nur der Server, denn freigegeben wird meist auf einem anderen Gerät
+    async function poll(mine) {
+        clearTimeout(mine.poll);
+        var answer = null;
+        try {
+            var response = await fetch(REQUESTS + '/' + mine.id, { signal: AbortSignal.timeout(10000) });
+            if (response.ok) answer = await response.json();
+            else if (response.status === 404) answer = { status: 'expired' };
+        } catch (e) { /* kurze Unterbrechung, der nächste Versuch folgt */ }
+        if (session !== mine) return;
+        var state = $('qrPanel').dataset.state;
+        if (answer) {
+            if (answer.status === 'opened' && state === 'waiting') opened(mine);
+            if (answer.status === 'checking' && state !== 'checking') qrState('checking', 'Der Nachweis wird geprüft …');
+            if (answer.status === 'expired') return expired(mine);
+            if (answer.status === 'denied') return denied(mine);
+            if (answer.status === 'failed') return showAnswer(null, answer.error);
+            if (answer.status === 'done') return showAnswer(answer.result);
+        }
+        mine.poll = setTimeout(function () { poll(mine); }, state === 'checking' ? 500 : 1500);
+    }
+
+    function denied(mine) {
+        mine.wallet.message('Abgelehnt', 'Es wurden keine Daten geteilt.');
+        finish('Die Person hat abgelehnt. Ihre Webseite erfährt keine Daten.');
+    }
+
+    function answeredOffline(card) {
+        if (!card) return denied(session);
+        showAnswer(null, null, demo.samples.find(function (sample) { return sample.id === card; }));
+    }
+
+    function showAnswer(result, error, sample) {
+        var title = 'Antwort der Wallet';
+        finish('Antwort erhalten.');
+        $('phonePanel').hidden = true;
+        $('walletResult').hidden = false;
+        if (error) renderError(error, title);
+        else render({ title: title, recorded: sample && sample.recorded, simulated: true }, result || sample.recorded, !!result);
+        $('walletResultTitle').focus({ preventScroll: true });
+        announceResult();
+    }
+
+    $('qrNew').addEventListener('click', function () { startSession(true); });
+    $('qrOpen').addEventListener('click', function () {
+        $('phonePanel').scrollIntoView();
+        session.wallet.scan();
+    });
+
     // ── Eigener Nachweis (nur mit laufendem Prüfdienst) ──────
 
     $('ownForm').addEventListener('submit', function (e) {
@@ -185,13 +338,28 @@
     });
 
     async function detectService() {
-        if (!/^https?:$/.test(location.protocol) || /\.github\.io$/i.test(location.hostname)) return;
+        if (!hosted || /\.github\.io$/i.test(location.hostname)) return;
         try {
             var response = await fetch(API + 'health', { signal: AbortSignal.timeout(4000) });
             live = response.ok && (await response.json()).status === 'ok';
         } catch (e) { /* ohne Dienst bleiben die aufgezeichneten Ergebnisse */ }
         $('ownForm').hidden = !live;
     }
+
+    function showTab(name) {
+        document.querySelectorAll('[data-tab]').forEach(function (button) {
+            button.classList.toggle('active', button.dataset.tab === name);
+            button.setAttribute('aria-pressed', String(button.dataset.tab === name));
+        });
+        $('qrPanel').hidden = $('phonePanel').hidden = name !== 'qr';
+        $('casesPanel').hidden = $('walletResult').hidden = name !== 'cases';
+        if (name === 'qr') return startSession();
+        stopSession();
+        select(Math.max(selected, 0), false);
+    }
+    document.querySelectorAll('[data-tab]').forEach(function (button) {
+        button.addEventListener('click', function () { if (button.getAttribute('aria-pressed') !== 'true') showTab(button.dataset.tab); });
+    });
 
     var toggle = $('navToggle'), nav = $('siteNav');
     function setNav(open) {
@@ -200,12 +368,12 @@
         nav.classList.toggle('open', open);
     }
     toggle.addEventListener('click', function () { setNav(toggle.getAttribute('aria-expanded') !== 'true'); });
-    document.addEventListener('keydown', function (e) { 
+    document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') { setNav(false); toggle.focus(); }
     });
     nav.addEventListener('click', function (e) { if (e.target.closest('a')) setNav(false); });
 
     renderSamples();
-    select(0, false);
-    detectService().then(function () { if (live && selected >= 0) select(selected, false); });
+    qrState('loading', 'QR-Code wird erstellt …');
+    detectService().then(function () { if ($('casesPanel').hidden) startSession(); else if (live && selected >= 0) select(selected, false); });
 })();

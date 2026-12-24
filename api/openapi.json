@@ -373,6 +373,331 @@
         }
       }
     },
+    "/api/v1/presentation": {
+      "post": {
+        "tags": [
+          "Wallet-Demo"
+        ],
+        "summary": "Anfrage für den QR-Code anlegen (Demo)",
+        "description": "Legt eine Anfrage nach Vor- und Nachname an. `walletUrl` gehört in den QR-Code, `transactionId` behält die Seite für sich. Der Ablauf folgt OpenID4VP 1.0, vereinfacht: Die Anfrage ist nicht signiert und die Antwort nicht verschlüsselt.",
+        "operationId": "createPresentation",
+        "responses": {
+          "201": {
+            "description": "Anfrage angelegt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "transactionId": {
+                      "type": "string",
+                      "description": "Damit fragt nur die Seite das Ergebnis ab"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "walletUrl": {
+                      "type": "string",
+                      "description": "Inhalt des QR-Codes"
+                    },
+                    "expiresIn": {
+                      "type": "integer",
+                      "description": "Gültigkeit in Sekunden",
+                      "example": 300
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Zu viele offene Anfragen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/{transactionId}": {
+      "get": {
+        "tags": [
+          "Wallet-Demo"
+        ],
+        "summary": "Stand und Ergebnis abfragen (Demo)",
+        "operationId": "getPresentation",
+        "parameters": [
+          {
+            "name": "transactionId",
+            "in": "path",
+            "required": true,
+            "description": "Kennung aus der angelegten Anfrage",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Aktueller Stand",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "waiting",
+                        "opened",
+                        "checking",
+                        "done",
+                        "denied",
+                        "failed"
+                      ],
+                      "description": "waiting: noch nicht gescannt. opened: Wallet hat die Anfrage. checking: Nachweis wird geprüft. done: Ergebnis liegt vor. denied: Person hat abgelehnt. failed: Prüfung nicht möglich."
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/CredentialResponse"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unbekannt oder abgelaufen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/request/{requestId}": {
+      "get": {
+        "tags": [
+          "Wallet-Demo"
+        ],
+        "summary": "Anfrage abholen, für die Wallet (Demo)",
+        "description": "Liefert die Anfrage nach OpenID4VP genau einmal.",
+        "operationId": "getPresentationRequest",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "Kennung aus dem QR-Code",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Anfrage mit `nonce`, `state`, `response_uri` und `dcql_query`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Abgelaufen oder schon abgeholt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/response/{requestId}": {
+      "post": {
+        "tags": [
+          "Wallet-Demo"
+        ],
+        "summary": "Nachweis oder Absage senden, für die Wallet (Demo)",
+        "operationId": "sendPresentationResponse",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "Kennung aus dem QR-Code",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "state"
+                ],
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "description": "Wert aus der Anfrage"
+                  },
+                  "vp_token": {
+                    "type": "string",
+                    "description": "JSON mit genau einem Nachweis",
+                    "example": "{\"pid\":[\"<SD-JWT>\"]}"
+                  },
+                  "error": {
+                    "type": "string",
+                    "description": "Statt eines Nachweises, wenn die Person ablehnt",
+                    "example": "access_denied"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Angenommen, das Ergebnis erfährt nur die Seite",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Antwort nicht lesbar oder zu einer anderen Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Anfrage abgelaufen oder schon beantwortet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Antwort größer als 1 MB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/test-wallet": {
+      "post": {
+        "tags": [
+          "Wallet-Demo"
+        ],
+        "summary": "Simulierte Wallet: Nachweis unterschreiben (nur Demo)",
+        "description": "Ersetzt den Schlüsselspeicher einer echten Wallet. Unterschreibt mit einem öffentlich bekannten Testschlüssel.",
+        "operationId": "signWithTestWallet",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "card",
+                  "nonce",
+                  "audience",
+                  "claims"
+                ],
+                "properties": {
+                  "card": {
+                    "type": "string",
+                    "enum": [
+                      "gueltig",
+                      "widerrufen"
+                    ]
+                  },
+                  "nonce": {
+                    "type": "string"
+                  },
+                  "audience": {
+                    "type": "string",
+                    "description": "`client_id` der Anfrage"
+                  },
+                  "claims": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "example": [
+                      "given_name",
+                      "family_name"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Unterschriebener Nachweis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "credential": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Angaben fehlen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -850,7 +1175,8 @@
                     "data",
                     "validity",
                     "status",
-                    "holder"
+                    "holder",
+                    "request"
                   ]
                 },
                 "status": {
@@ -865,7 +1191,8 @@
                   "type": "string"
                 }
               }
-            }
+            },
+            "description": "`request` erscheint nur beim Ausweisen per QR-Code, wenn der Nachweis nicht zur Anfrage passt."
           },
           "claims": {
             "type": "array",

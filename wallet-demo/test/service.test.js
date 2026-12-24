@@ -90,6 +90,27 @@ test('Prüfdienst', { skip }, async t => {
         const post = body => fetch('http://127.0.0.1:18100/api/v1/credential/validate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         assert.strictEqual((await (await post(read('samples.json')[0])).json()).result, 'confirmed');
         assert.strictEqual((await post({ credential: 'quatsch!' })).status, 400);
+
+        // Ausweisen per QR-Code mit der simulierten Wallet, geprüft vom echten Prüfdienst
+        const base = 'http://127.0.0.1:18100/api/v1/presentation';
+        const present = async (card, change) => {
+            const session = await (await fetch(base, { method: 'POST' })).json();
+            const request = await (await fetch(base + '/request/' + session.requestId)).json();
+            const signed = await (await fetch(base + '/test-wallet', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ card, nonce: request.nonce, audience: request.client_id, claims: ['given_name', 'family_name'], ...change })
+            })).json();
+            await fetch(base + '/response/' + session.requestId, { method: 'POST', body: new URLSearchParams({ state: request.state, vp_token: JSON.stringify({ pid: [signed.credential] }) }) });
+            for (;;) {
+                const { status, result } = await (await fetch(base + '/' + session.transactionId)).json();
+                if (status !== 'checking') return [result.result, result.checks.filter(c => c.status !== 'ok').map(c => c.id)];
+            }
+        };
+        assert.deepStrictEqual(await present('gueltig'), ['confirmed', []]);
+        assert.deepStrictEqual(await present('widerrufen'), ['rejected', ['status']]);
+        assert.deepStrictEqual(await present('gueltig', { nonce: 'alte-anfrage' }), ['rejected', ['holder']]);
+        assert.deepStrictEqual(await present('gueltig', { audience: 'andere-seite' }), ['rejected', ['holder']]);
+        assert.deepStrictEqual(await present('gueltig', { claims: ['birthdate'] }), ['rejected', ['request']]);
         for (let i = 0; i < 10; i++) assert.strictEqual((await post({ credential: 'ey' + 'A'.repeat(1500000) })).status, 413);
     });
 });

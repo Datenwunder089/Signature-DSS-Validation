@@ -8,7 +8,7 @@ This project uses the following third-party services and software:
    https://github.com/esig/dss
    https://ec.europa.eu/digital-building-blocks/sites/display/DIGITAL/Digital+Signature+Service+-++DSS
    Note: The validator accesses DSS via the SIGN8 SVA API. The optional
-   wallet demo (wallet-demo/service) uses DSS 6.5.2 as a library, see 7.
+   wallet demo (wallet-demo/service) uses DSS 6.5.2 as a library, see 8.
    No DSS libraries are included in this repository. The file
    wallet-demo/service/src/main/resources/policy.xml is a modified copy of the
    DSS validation policy "eaa-constraint.xml" and remains under LGPL-2.1;
@@ -49,7 +49,13 @@ This project uses the following third-party services and software:
    These packages and their dependencies are not included in this repository.
    "npm install" downloads them together with their license files.
 
-7. Libraries used by the optional wallet demo (wallet-demo/service)
+7. qrcode-generator 2.0.4 (wallet-demo/vendor/qrcode.js, included unchanged)
+   Copyright (c) 2009 Kazuhiko Arase
+   License: MIT, same terms as in the LICENSE file of this repository
+   https://github.com/kazuhikoarase/qrcode-generator
+   "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+
+8. Libraries used by the optional wallet demo (wallet-demo/service)
    EU DSS 6.5.2            LGPL-2.1       https://github.com/esig/dss
    Bouncy Castle           Bouncy Castle  https://www.bouncycastle.org/licence.html
    jose4j, Apache Commons,

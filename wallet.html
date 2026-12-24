@@ -13,7 +13,7 @@
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✓</text></svg>">
 </head>
 <body>
-    <a class="skip-link" href="#walletResult">Zum Ergebnis springen</a>
+    <a class="skip-link" href="#demo">Zur Demo springen</a>
 
     <!-- Header (sign8.eu: light grey bar, plain black text links, left + right group, no logo) -->
     <header class="header">
@@ -42,13 +42,36 @@
             <div class="container">
                 <p class="wallet-badge">Demo mit Testdaten, ohne echte Wallet</p>
                 <h1 class="hero-title" id="heroTitle"><span class="gradient-text">Wallet-Nachweise prüfen</span></h1>
-                <p class="hero-text">Mit der EUDI-Wallet weisen sich Menschen künftig digital aus. Diese Demo zeigt, was dabei geprüft wird und woran Fälschungen auffallen. Wählen Sie einfach einen Fall aus.</p>
+                <p class="hero-text">Mit der EUDI-Wallet weisen sich Menschen künftig digital aus. Diese Demo zeigt den Weg vom QR-Code bis zum Ergebnis, was dabei geprüft wird und woran Fälschungen auffallen.</p>
             </div>
         </section>
 
-        <section class="wallet-section" aria-label="Demo">
+        <section class="wallet-section" id="demo" aria-label="Demo">
+            <div class="container">
+                <div class="mode-tabs wallet-tabs" role="group" aria-label="Teil der Demo">
+                    <button class="mode-tab active" data-tab="qr" type="button" aria-pressed="true">Mit QR-Code ausweisen</button>
+                    <button class="mode-tab" data-tab="cases" type="button" aria-pressed="false">Einzelne Fälle ansehen</button>
+                </div>
+            </div>
             <div class="container wallet-grid">
-                <div>
+                <div id="qrPanel">
+                    <h2>Ihre Webseite</h2>
+                    <div class="wallet-qr-card">
+                        <p class="wallet-qr-title">Bitte weisen Sie sich mit Ihrer Wallet aus</p>
+                        <p>Angefragt werden nur Vorname und Nachname.</p>
+                        <div class="wallet-qr" id="qrCode"></div>
+                        <p class="wallet-qr-state" id="qrState" role="status"></p>
+                        <p class="wallet-qr-time" id="qrTime"></p>
+                        <p class="wallet-qr-hint" id="qrHint"></p>
+                        <button class="btn btn-primary wallet-qr-open" id="qrOpen" type="button">Wallet auf diesem Gerät öffnen</button>
+                        <button class="btn btn-secondary" id="qrNew" type="button" hidden>Neuen QR-Code anzeigen</button>
+                    </div>
+                </div>
+                <div id="phonePanel">
+                    <h2>Wallet der Person</h2>
+                    <div class="sim sim-phone" id="phone"></div>
+                </div>
+                <div id="casesPanel" hidden>
                     <h2>Selbst erstellte Testfälle</h2>
                     <ul class="wallet-samples" id="ownSamples"></ul>
                     <h2 style="margin-top: 32px">Amtliche Muster</h2>
@@ -67,7 +90,7 @@
                         </details>
                     </form>
                 </div>
-                <div class="wallet-result" id="walletResult">
+                <div class="wallet-result" id="walletResult" hidden>
                     <h2 id="walletResultTitle" tabindex="-1">Ergebnis</h2>
                     <div id="walletResultBody"></div>
                     <p class="visually-hidden" id="walletAnnouncement" role="status"></p>
@@ -117,6 +140,8 @@
     </footer>
 
     <script src="wallet-demo/data.js"></script>
+    <script src="wallet-demo/vendor/qrcode.js"></script>
+    <script src="wallet-demo/simulator.js"></script>
     <script src="wallet-demo/wallet.js"></script>
 </body>
 </html>

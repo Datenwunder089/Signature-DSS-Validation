@@ -8,6 +8,8 @@ services:
       dockerfile: wallet-demo/Dockerfile
     environment:
       WALLET_SERVICE_URL: http://pruefdienst:8090
+      # Adresse, unter der auch das Handy die Seite erreicht (steht im QR-Code)
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

@@ -1,7 +1,8 @@
-"""Erzeugt die selbst gemachten Testfälle der Wallet-Demo (alle Schlüssel werden danach verworfen).
+"""Erzeugt die selbst gemachten Testfälle der Wallet-Demo und die Ausweise der simulierten Wallet.
 
 Aufruf:  python3 make_test_data.py <Ordner mit amtlichen Mustern> <deutsche Sandbox-Liste (JWT)>
-Schreibt samples.json, die Angriffe für den Test sowie die Test-Vertrauensliste und die Test-Statusliste des Prüfdienstes.
+Nur der Schlüssel der simulierten Wallet bleibt erhalten (test-wallet.json), alle anderen werden verworfen.
+Schreibt außerdem samples.json, die Angriffe für den Test sowie die Test-Vertrauensliste und die Test-Statusliste des Prüfdienstes.
 Danach den Prüfdienst neu bauen und starten und mit "node record.js" die Ergebnisse aufzeichnen.
 """
 import base64, datetime, hashlib, json, os, pathlib, sys, zlib
@@ -57,7 +58,7 @@ def issuer_with_ca(ca_cn, cn):
 pid_ca, pid_cert, pid_key = issuer_with_ca('Demo PID-CA', 'Demo PID-Aussteller')
 status_ca, status_cert, status_key = issuer_with_ca('Demo Status-CA', 'Demo Statusliste')
 fake_ca, fake_cert, fake_key = issuer_with_ca('Demo PID-CA', 'Demo PID-Aussteller')  # gleiche Namen, andere Schlüssel
-operator_key, holder_key = new_key(), new_key()
+operator_key, holder_key, wallet_key = new_key(), new_key(), new_key()
 operator_cert = certificate('Demo Listenbetreiber', operator_key, 'Demo Listenbetreiber', operator_key, False)
 
 # Vertrauensliste im Format der deutschen Sandbox-Liste (ETSI TS 119 602)
@@ -100,20 +101,24 @@ bits[9 // 8] |= 1 << (9 % 8)
     'sub': STATUS_URL, 'iat': ISSUED, 'exp': ts(2036, 10, 1), 'ttl': 43200,
     'status_list': {'bits': 1, 'lst': b64(zlib.compress(bytes(bits), 9))}})))
 
-numbers = holder_key.public_key().public_numbers()
-holder_jwk = {'kty': 'EC', 'crv': 'P-256', 'x': b64(numbers.x.to_bytes(32, 'big')), 'y': b64(numbers.y.to_bytes(32, 'big'))}
+def jwk(key):
+    numbers = key.public_key().public_numbers()
+    return {'kty': 'EC', 'crv': 'P-256', 'x': b64(numbers.x.to_bytes(32, 'big')), 'y': b64(numbers.y.to_bytes(32, 'big'))}
 
 
-def presentation(key=pid_key, cert=pid_cert, expires=EXPIRES, index=5, forge=None, holder_proof=True, extra=None, change=None,
-                 proof_key=holder_key, proof=None, proof_type='kb+jwt', signed_extra=None):
+def issue(key=pid_key, cert=pid_cert, expires=EXPIRES, index=5, change=None, signed_extra=None, holder=holder_key):
     disclosures = {name: b64(js([b64(os.urandom(16)), name, value]))
                    for name, value in [('given_name', 'ERIKA'), ('family_name', 'MUSTERMANN'), ('birthdate', '1984-01-26'), *(signed_extra or {}).items()]}
     payload = {'iss': 'https://pid.wallet-demo.example', 'vct': 'urn:eudi:pid:de:1', 'iat': ISSUED, 'exp': expires,
-               'cnf': {'jwk': holder_jwk}, 'status': {'status_list': {'idx': index, 'uri': STATUS_URL}}, '_sd_alg': 'sha-256',
+               'cnf': {'jwk': jwk(holder)}, 'status': {'status_list': {'idx': index, 'uri': STATUS_URL}}, '_sd_alg': 'sha-256',
                '_sd': sorted(b64(hashlib.sha256(d.encode()).digest()) for d in disclosures.values())}
     for name, value in (change or {}).items():
         payload.pop(name) if value is None else payload.update({name: value})
-    jwt = sign(key, {'alg': 'ES256', 'typ': 'dc+sd-jwt', 'x5c': x5c(cert)}, js(payload))
+    return sign(key, {'alg': 'ES256', 'typ': 'dc+sd-jwt', 'x5c': x5c(cert)}, js(payload)), disclosures
+
+
+def presentation(*args, forge=None, holder_proof=True, extra=None, proof_key=holder_key, proof=None, proof_type='kb+jwt', signed_extra=None, **credential):
+    jwt, disclosures = issue(*args, signed_extra=signed_extra, **credential)
     shown = [disclosures['given_name'], disclosures['family_name'], *(disclosures[name] for name in signed_extra or {})]  # das Geburtsdatum gibt der Inhaber nicht frei
     if forge:
         shown[1] = b64(js([b64(os.urandom(16)), 'family_name', forge]))
@@ -151,6 +156,12 @@ samples = [
      'source': 'https://demo.pid-provider.bundesdruckerei.de/docs/manual.html',
      'credential': base64.b64encode((OFFICIAL / 'bdr-pid.cbor').read_bytes()).decode(), 'validationTime': '2026-12-24T12:00:00Z'},
 ]
+# Die simulierte Wallet unterschreibt bei jeder Anfrage neu, deshalb ist ihr Schlüssel öffentlich
+cards = {name: issue(expires=ts(2036, 10, 1), index=index, holder=wallet_key) for name, index in (('gueltig', 6), ('widerrufen', 9))}
+(ROOT / 'test-wallet.json').write_text(json.dumps({
+    'hinweis': 'Öffentlicher Testschlüssel der simulierten Wallet, nur für die Demo. Kein echter Ausweis.',
+    'key': {**jwk(wallet_key), 'd': b64(wallet_key.private_numbers().private_value.to_bytes(32, 'big'))},
+    'cards': {name: {'jwt': jwt, 'disclosures': disclosures} for name, (jwt, disclosures) in cards.items()}}, ensure_ascii=False, indent=2) + '\n')
 (ROOT / 'samples.json').write_text(json.dumps(samples, ensure_ascii=False, indent=2) + '\n')
 
 

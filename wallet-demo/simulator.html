@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <meta name="referrer" content="no-referrer">
+    <title>SIGN8 Validator - Test-Wallet</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600&family=Roboto:wght@400..700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="wallet.css">
+</head>
+<body>
+    <h1 class="visually-hidden">Test-Wallet der SIGN8 Wallet-Demo</h1>
+    <main class="sim sim-page" id="wallet"></main>
+    <script src="simulator.js"></script>
+    <script>
+        // Diese Seite öffnet sich auf dem Handy, wenn es den QR-Code der Demo scannt
+        WalletSimulator(document.getElementById('wallet'), { requestId: new URLSearchParams(location.search).get('id'), autoScan: true });
+    </script>
+</body>
+</html>
