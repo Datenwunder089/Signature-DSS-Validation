@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "SIGN8 Signature-DSS-Validation API",
-    "description": "REST API zur Validierung digitaler Signaturen und Siegel in PDF-Dokumenten sowie zum Abgleich von Registrierungsdaten mit Zertifikatsinformationen.\n\n## Funktionen\n- **Validierung**: PDF-Dokument gegen die SIGN8 SVA API (EU DSS) validieren\n- **Registrierungs-Abgleich**: Zertifikats-Subject-Daten mit erwarteten Registrierungsdaten vergleichen\n- Unterstützung für QES (natürliche Personen) und QESeal (Organisationen)\n\n## Authentifizierung\nDie API ist aktuell ohne Authentifizierung zugänglich (Demo/UAT-Umgebung).\n\n## Lizenz\nDieses Projekt steht unter der MIT-Lizenz. Die Validierung basiert auf EU DSS (LGPL-2.1), das serverseitig via SIGN8 SVA API genutzt wird.",
-    "version": "1.0.0",
+    "description": "REST API zur Validierung digitaler Signaturen und Siegel in PDF-Dokumenten sowie zum Abgleich von Registrierungsdaten mit Zertifikatsinformationen.\n\n## Funktionen\n- **Validierung**: PDF-Dokument gegen die SIGN8 SVA API (EU DSS) validieren\n- **Registrierungs-Abgleich**: Zertifikats-Subject-Daten mit erwarteten Registrierungsdaten vergleichen und prüfen, ob das Siegel bzw. die Signatur gültig und qualifiziert ist\n- Unterstützung für QES (natürliche Personen) und QESeal (Organisationen)\n\n## Authentifizierung\nDie API ist aktuell ohne Authentifizierung zugänglich (Demo/UAT-Umgebung).\n\n## Lizenz\nDieses Projekt steht unter der MIT-Lizenz. Die Validierung basiert auf EU DSS (LGPL-2.1), das serverseitig via SIGN8 SVA API genutzt wird.",
+    "version": "1.1.0",
     "contact": {
       "name": "SIGN8 GmbH",
       "url": "https://sign8.eu"
@@ -15,8 +15,8 @@
   },
   "servers": [
     {
-      "url": "http://localhost:3000",
-      "description": "Lokaler Entwicklungsserver"
+      "url": "/",
+      "description": "Dieser Server"
     }
   ],
   "tags": [
@@ -123,6 +123,16 @@
                 }
               }
             }
+          },
+          "502": {
+            "description": "SVA API nicht erreichbar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -131,7 +141,7 @@
       "post": {
         "tags": ["Registrierungs-Abgleich"],
         "summary": "Organisations-Registrierung abgleichen (QESeal)",
-        "description": "Validiert ein PDF-Dokument und vergleicht die Zertifikats-Subject-Daten der qualifizierten Siegel mit den erwarteten Organisationsdaten aus einer Registrierung.\n\nGeprüfte Felder:\n- **O** (Organization): Organisationsname\n- **C** (Country): Länderkennzeichen\n- **2.5.4.97** (organizationIdentifier): Organisations-ID / Registrierungsnummer",
+        "description": "Validiert ein PDF-Dokument und vergleicht die Zertifikats-Subject-Daten der qualifizierten Siegel mit den erwarteten Organisationsdaten aus einer Registrierung.\n\nGeprüfte Felder:\n- **O** (Organization): Organisationsname\n- **C** (Country): Länderkennzeichen\n- **2.5.4.97** (organizationIdentifier): Organisations-ID / Registrierungsnummer\n\n`overall` ist nur dann `match`, wenn die Daten übereinstimmen **und** das Siegel gültig und qualifiziert (`QESeal`) ist und das Dokument danach nicht verändert wurde. Stimmen nur die Daten überein, ist das Ergebnis `unconfirmed`.\n\nGroß-/Kleinschreibung, Satzzeichen, Akzente und Umlaut-Schreibweise (ü/ue) spielen beim Vergleich keine Rolle. Die Organisations-ID darf mit oder ohne Präfix angegeben werden (`VATDE-123456789`, `DE123456789` oder `123456789`).",
         "operationId": "matchOrganization",
         "requestBody": {
           "required": true,
@@ -171,6 +181,16 @@
                 }
               }
             }
+          },
+          "502": {
+            "description": "SVA API nicht erreichbar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -179,7 +199,7 @@
       "post": {
         "tags": ["Registrierungs-Abgleich"],
         "summary": "Personen-Registrierung abgleichen (QES)",
-        "description": "Validiert ein PDF-Dokument und vergleicht die Zertifikats-Subject-Daten der qualifizierten elektronischen Signatur mit den erwarteten Personendaten.\n\nGeprüfte Felder:\n- **GIVENNAME** (2.5.4.42): Vorname\n- **SURNAME** (2.5.4.4): Nachname\n- **C** (Country): Länderkennzeichen\n- **SERIALNUMBER** (2.5.4.5): Persönliche Seriennummer",
+        "description": "Validiert ein PDF-Dokument und vergleicht die Zertifikats-Subject-Daten der qualifizierten elektronischen Signatur mit den erwarteten Personendaten.\n\nGeprüfte Felder:\n- **GIVENNAME** (2.5.4.42): Vorname\n- **SURNAME** (2.5.4.4): Nachname\n- **C** (Country): Länderkennzeichen\n- **SERIALNUMBER** (2.5.4.5): Persönliche Seriennummer\n\n`overall` ist nur dann `match`, wenn die Daten übereinstimmen **und** die Signatur gültig und qualifiziert (`QESig`) ist und das Dokument danach nicht verändert wurde. Stimmen nur die Daten überein, ist das Ergebnis `unconfirmed`.\n\nGroß-/Kleinschreibung, Satzzeichen, Akzente und Umlaut-Schreibweise (ü/ue) spielen beim Vergleich keine Rolle. Bei mehreren Vornamen genügt einer davon.",
         "operationId": "matchPerson",
         "requestBody": {
           "required": true,
@@ -213,6 +233,16 @@
           },
           "400": {
             "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "SVA API nicht erreichbar",
             "content": {
               "application/json": {
                 "schema": {
@@ -281,7 +311,7 @@
           "status": {
             "type": "string",
             "enum": ["valid", "invalid", "indeterminate", "no_signatures"],
-            "description": "Gesamtstatus der Validierung"
+            "description": "Gesamtstatus nach DSS. Ob das Dokument danach verändert wurde, zeigt `signatures[].modifiedAfterSigning`."
           },
           "signaturesCount": {
             "type": "integer",
@@ -321,12 +351,16 @@
           },
           "signatureLevel": {
             "type": "string",
-            "description": "Signaturlevel (z.B. QES, QESeal)"
+            "description": "DSS-Einstufung (z.B. QESig, QESeal, AdESeal-QC)"
           },
           "signingTime": {
             "type": "string",
             "format": "date-time",
             "description": "Zeitpunkt der Signatur"
+          },
+          "modifiedAfterSigning": {
+            "type": "boolean",
+            "description": "true, wenn der Inhalt des Dokuments nach dieser Signatur verändert wurde. Weitere Signaturen und Zeitstempel zählen nicht dazu."
           },
           "certificateSubject": {
             "type": "string",
@@ -408,8 +442,8 @@
         "properties": {
           "overall": {
             "type": "string",
-            "enum": ["match", "partial", "no_match", "no_signatures"],
-            "description": "Gesamtergebnis des Abgleichs"
+            "enum": ["match", "unconfirmed", "partial", "no_match", "no_signatures"],
+            "description": "Gesamtergebnis des Abgleichs:\n- `match`: Alle Signaturen stimmen mit den Registrierungsdaten überein und sind gültig und qualifiziert\n- `unconfirmed`: Die Daten stimmen überein, die Signatur ist aber nicht als gültig und qualifiziert bestätigt oder das Dokument wurde danach verändert (Grund siehe `signatures[].trust`)\n- `partial`: Nur ein Teil der Felder oder nur ein Teil der Signaturen stimmt überein\n- `no_match`: Keine Übereinstimmung\n- `no_signatures`: Keine Signaturen im Dokument"
           },
           "message": {
             "type": "string",
@@ -450,12 +484,50 @@
           "signingTime": {
             "type": "string"
           },
+          "signatureLevel": {
+            "type": "string",
+            "description": "DSS-Einstufung (z.B. QESig, QESeal, AdESeal-QC)"
+          },
+          "modifiedAfterSigning": {
+            "type": "boolean",
+            "description": "true, wenn der Inhalt des Dokuments nach dieser Signatur verändert wurde. Weitere Signaturen und Zeitstempel zählen nicht dazu."
+          },
           "certificateSubject": {
             "type": "string",
             "description": "Subject DN des Zertifikats"
           },
+          "result": {
+            "type": "string",
+            "enum": ["match", "unconfirmed", "partial", "no_match"],
+            "description": "Ergebnis für diese Signatur aus Datenabgleich (`match`) und Signaturprüfung (`trust`)"
+          },
+          "trust": {
+            "type": "object",
+            "description": "Bewertung der Signatur selbst, unabhängig von den Registrierungsdaten",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["qualified", "not_qualified", "not_valid", "modified"],
+                "description": "qualified=gültig und wie gefordert qualifiziert, not_qualified=gültig, aber nicht wie gefordert qualifiziert, not_valid=Gültigkeit nicht bestätigt, modified=Dokument nach dem Signieren verändert"
+              },
+              "requiredLevel": {
+                "type": "string",
+                "enum": ["QESeal", "QESig"],
+                "description": "Geforderte Einstufung: QESeal für Organisationen, QESig für Personen"
+              },
+              "signatureLevel": {
+                "type": "string",
+                "description": "Tatsächliche DSS-Einstufung"
+              },
+              "message": {
+                "type": "string",
+                "description": "Lesbare Begründung"
+              }
+            }
+          },
           "match": {
             "type": "object",
+            "description": "Reiner Datenabgleich. Sagt allein nichts über die Echtheit aus, maßgeblich ist `result`.",
             "properties": {
               "overall": {
                 "type": "string",
@@ -515,7 +587,7 @@
           },
           "version": {
             "type": "string",
-            "example": "1.0.0"
+            "example": "1.1.0"
           },
           "svaApi": {
             "type": "string",

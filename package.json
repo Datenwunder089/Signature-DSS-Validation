@@ -1,15 +1,19 @@
 {
   "name": "signature-dss-validation",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "PDF-Signatur-Validierung und Registrierungs-Abgleich via SIGN8 SVA / EU DSS",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "test": "node --test"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/Datenwunder089/Signature-DSS-Validation.git"
+  },
+  "engines": {
+    "node": ">=18"
   },
   "keywords": ["signature", "validation", "dss", "eidas", "qes", "pdf"],
   "author": "SIGN8 GmbH",

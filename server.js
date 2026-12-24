@@ -5,14 +5,20 @@ const cors = require('cors');
 const path = require('path');
 const swaggerUi = require('swagger-ui-express');
 const openApiSpec = require('./api/openapi.json');
-const { buildMatchResponse, findSignerCerts, extractSubjectDN } = require('./api/match-logic');
+const { version } = require('./package.json');
+const { checkAdditions, buildMatchResponse, buildValidationSummary } = require('./api/match-logic');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const SVA_API_URL = process.env.SVA_API_URL || 'https://api.uat.sign8.eu/sva/v1/validation/document/raw';
 
+// Behind a local reverse proxy (deploy/nginx.conf.example) use the protocol the visitor actually sees
+app.set('trust proxy', 'loopback');
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
+app.use(function (err, req, res, next) {
+    res.status(err.status || 400).json({ error: err.status === 413 ? 'Das Dokument ist zu groß.' : 'Die Anfrage konnte nicht gelesen werden.', code: 'INVALID_REQUEST' });
+});
 
 app.use(express.static(path.join(__dirname), {
     index: 'index.html',
@@ -30,64 +36,24 @@ app.get('/api/v1/openapi.json', function (req, res) {
     res.json(spec);
 });
 
+function svaUnavailable() {
+    throw Object.assign(new Error('Die SIGN8 SVA API ist nicht erreichbar. Bitte versuchen Sie es später erneut.'), { statusCode: 502 });
+}
+
 async function callSvaApi(document) {
     var resp = await fetch(SVA_API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ document: document })
-    });
+    }).catch(svaUnavailable);
     if (!resp.ok) {
         var body;
         try { body = await resp.json(); } catch (e) { body = {}; }
-        var err = new Error(body.message || body.error || 'SVA API returned HTTP ' + resp.status);
+        var err = new Error(body.message || body.error || 'Der Prüfdienst konnte das Dokument nicht verarbeiten (HTTP ' + resp.status + '). Möglicherweise ist die PDF-Datei beschädigt oder mit einem Passwort geschützt. Sonst versuchen Sie es bitte später erneut.');
         err.statusCode = resp.status >= 500 ? 502 : resp.status;
         throw err;
     }
-    return resp.json();
-}
-
-function buildValidationSummary(dssData) {
-    var simple = dssData.SimpleReport || dssData.simpleReport || dssData.simpleReportJaxb || dssData;
-    var diag = dssData.DiagnosticData || dssData.diagnosticData || dssData.diagnosticDataJaxb || null;
-    var sigs = simple.signatureOrTimestampOrEvidenceRecord || simple.signatureOrTimestamp || simple.signatures || [];
-    var rawArray = Array.isArray(sigs) ? sigs : (sigs ? [sigs] : []);
-    var sigArray = rawArray.map(function (item) {
-        if (item && item.Signature) return Object.assign({}, item.Signature, { _type: 'signature' });
-        if (item && item.Timestamp) return Object.assign({}, item.Timestamp, { _type: 'timestamp' });
-        return item;
-    }).filter(Boolean);
-
-    var totalSigs = simple.signaturesCount ?? sigArray.length;
-    var validSigs = simple.validSignaturesCount ?? 0;
-
-    var status;
-    if (totalSigs === 0) status = 'no_signatures';
-    else if (validSigs === totalSigs) status = 'valid';
-    else if (validSigs === 0) status = 'invalid';
-    else status = 'indeterminate';
-
-    var signerCerts = findSignerCerts(simple, diag);
-
-    var signatures = sigArray.map(function (sig, i) {
-        var sigLevel = sig.SignatureLevel || sig.signatureLevel || '';
-        var signerInfo = signerCerts[i] || {};
-        return {
-            signedBy: sig.SignedBy || sig.signedBy || '',
-            indication: sig.Indication || sig.indication || '',
-            subIndication: sig.SubIndication || sig.subIndication || '',
-            signatureFormat: sig.SignatureFormat || sig.signatureFormat || '',
-            signatureLevel: typeof sigLevel === 'object' ? (sigLevel.value || '') : sigLevel,
-            signingTime: sig.SigningTime || sig.signingTime || '',
-            certificateSubject: (signerInfo.dn && signerInfo.dn._raw) || ''
-        };
-    });
-
-    return {
-        status: status,
-        signaturesCount: totalSigs,
-        validSignaturesCount: validSigs,
-        signatures: signatures
-    };
+    return checkAdditions(await resp.json().catch(svaUnavailable), document);
 }
 
 // ── POST /api/v1/validate ───────────────────────────────
@@ -133,7 +99,7 @@ app.post('/api/v1/match/organization', async function (req, res) {
         var matchInput = {
             type: 'org',
             name: req.body.organization.name,
-            country: (req.body.organization.country || '').toUpperCase(),
+            country: req.body.organization.country || '',
             orgId: req.body.organization.organizationId || ''
         };
         var matchResult = buildMatchResponse(dssData, matchInput);
@@ -151,8 +117,8 @@ app.post('/api/v1/match/person', async function (req, res) {
         if (!req.body.document) {
             return res.status(400).json({ error: 'Feld "document" (Base64-kodiertes PDF) ist erforderlich.', code: 'MISSING_DOCUMENT' });
         }
-        if (!req.body.person || (!req.body.person.givenName && !req.body.person.surname)) {
-            return res.status(400).json({ error: 'Felder "person.givenName" und/oder "person.surname" sind erforderlich.', code: 'MISSING_PERSON_DATA' });
+        if (!req.body.person || !req.body.person.givenName || !req.body.person.surname) {
+            return res.status(400).json({ error: 'Felder "person.givenName" und "person.surname" sind erforderlich.', code: 'MISSING_PERSON_DATA' });
         }
 
         var dssData = await callSvaApi(req.body.document);
@@ -160,7 +126,7 @@ app.post('/api/v1/match/person', async function (req, res) {
             type: 'person',
             givenName: req.body.person.givenName || '',
             surname: req.body.person.surname || '',
-            country: (req.body.person.country || '').toUpperCase(),
+            country: req.body.person.country || '',
             serialNumber: req.body.person.serialNumber || ''
         };
         var matchResult = buildMatchResponse(dssData, matchInput);
@@ -176,15 +142,15 @@ app.post('/api/v1/match/person', async function (req, res) {
 app.get('/api/v1/health', async function (req, res) {
     var svaStatus = 'unknown';
     try {
-        var resp = await fetch(SVA_API_URL.replace('/document/raw', ''), { method: 'HEAD', signal: AbortSignal.timeout(5000) });
+        var resp = await fetch(SVA_API_URL, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
         svaStatus = resp.ok || resp.status === 405 ? 'reachable' : 'error (' + resp.status + ')';
     } catch (e) {
         svaStatus = 'unreachable';
     }
-    res.json({ status: 'ok', version: '1.0.0', svaApi: svaStatus, timestamp: new Date().toISOString() });
+    res.json({ status: 'ok', version: version, svaApi: svaStatus, timestamp: new Date().toISOString() });
 });
 
-app.listen(PORT, function () {
+app.listen(PORT, process.env.HOST, function () {
     console.log('SIGN8 Signature-DSS-Validation API running on port ' + PORT);
     console.log('  Frontend:  http://localhost:' + PORT + '/');
     console.log('  API Docs:  http://localhost:' + PORT + '/api-docs');

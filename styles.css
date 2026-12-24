@@ -546,6 +546,15 @@ button, input { font: inherit; letter-spacing: inherit; }
 
 .match-field input::placeholder { color: #767676; }
 
+.match-field input[aria-invalid="true"] { border-color: var(--err); }
+
+.match-field-error {
+    margin-top: 6px;
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: var(--err);
+}
+
 .match-hint {
     margin-top: 6px;
     font-size: 14px;
@@ -1459,7 +1468,7 @@ details[open] > .raw-toggle::before { transform: rotate(45deg); }
 
 .match-row {
     display: grid;
-    grid-template-columns: 130px minmax(0, 1fr) minmax(0, 1fr) 72px;
+    grid-template-columns: 130px minmax(0, 1fr) minmax(0, 1fr) 112px;
     gap: 12px;
     align-items: center;
     padding: 12px 16px;
@@ -1489,6 +1498,7 @@ details[open] > .raw-toggle::before { transform: rotate(45deg); }
 
 .match-row-status {
     justify-self: start;
+    white-space: nowrap;
     padding: 2px 12px;
     font-size: 13px;
     font-weight: 600;

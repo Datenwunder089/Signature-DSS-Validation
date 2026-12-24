@@ -19,12 +19,6 @@
             --color-bg: #ffffff;
             --color-code-bg: #f5f7f9;
         }
-        @media print {
-            body { margin: 0; font-size: 11pt; }
-            .page-break { page-break-before: always; }
-            .no-print { display: none; }
-            .cover { height: 100vh; }
-        }
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -154,6 +148,16 @@
             font-size: 0.8rem;
             color: var(--color-text-secondary);
         }
+
+        @page { size: A4; margin: 18mm 16mm; }
+        @media print {
+            body { max-width: none; margin: 0; padding: 0; font-size: 10.5pt; }
+            .page-break { page-break-before: always; }
+            .no-print { display: none; }
+            .cover { height: 255mm; min-height: 0; }
+            h2, h3, h4 { break-after: avoid; }
+            tr, .info-box, .warning-box { break-inside: avoid; }
+        }
     </style>
 </head>
 <body>
@@ -164,9 +168,9 @@
     <h1>Signature-DSS-Validation</h1>
     <h2>Dokumentation &amp; Benutzerhandbuch</h2>
     <div class="cover-meta">
-        <span>Version 1.0</span>
+        <span>Version 1.1</span>
         <span>SIGN8 GmbH</span>
-        <span>November 2024</span>
+        <span>Dezember 2026</span>
     </div>
 </div>
 
@@ -277,6 +281,19 @@
     </tbody>
 </table>
 
+<h4>Bewertung des Ergebnisses</h4>
+<p>Übereinstimmende Daten allein reichen nicht aus: Ein Zertifikat mit beliebigem Namen kann sich jeder selbst ausstellen. Der Abgleich gilt deshalb nur dann als erfolgreich, wenn auch die Signaturprüfung das Siegel bzw. die Signatur als gültig und qualifiziert bestätigt und das Dokument danach nicht verändert wurde. Weitere Signaturen und Zeitstempel gelten nicht als Veränderung. Ausgewertet werden dafür die Änderungsmeldungen von DSS und der Teil der PDF-Datei hinter der letzten Signatur. Im Zweifel gilt ein Dokument als verändert, zum Beispiel bei einem sichtbar eingefügten Zeitstempel. Eine lückenlose Erkennung jeder gezielten Manipulation ist damit nicht garantiert.</p>
+<table>
+    <thead><tr><th>Anzeige</th><th>Bedeutung</th><th>API (<code>result</code>)</th></tr></thead>
+    <tbody>
+        <tr><td>Abgleich erfolgreich</td><td>Alle geprüften Felder stimmen überein, das Siegel (QESeal) bzw. die Signatur (QESig) ist gültig und qualifiziert, das Dokument wurde danach nicht verändert</td><td>match</td></tr>
+        <tr><td>Daten stimmen überein, aber nicht qualifiziert bestätigt</td><td>Felder stimmen überein und die Signatur ist gültig, aber nicht als qualifiziert eingestuft (z.B. AdESeal-QC)</td><td>unconfirmed</td></tr>
+        <tr><td>Abgleich nicht bestätigt</td><td>Felder stimmen überein, aber die Signatur ist nicht als gültig bestätigt (z.B. selbst ausgestelltes Zertifikat) oder das Dokument wurde nach dem Signieren verändert</td><td>unconfirmed</td></tr>
+        <tr><td>Teilweise übereinstimmend</td><td>Nur ein Teil der geprüften Felder stimmt überein</td><td>partial</td></tr>
+        <tr><td>Abgleich fehlgeschlagen</td><td>Kein geprüftes Feld stimmt überein</td><td>no_match</td></tr>
+    </tbody>
+</table>
+
 <h3 id="feat-drilldown">2.3 Detail-Analyse (3-Level Drill-Down)</h3>
 <p>Die Ergebnisanzeige bietet drei Ebenen der Detailtiefe:</p>
 <ol>
@@ -329,15 +346,17 @@
     <li>Klicken Sie auf <strong>"Jetzt validieren"</strong></li>
     <li>Das Ergebnis zeigt:
         <ul>
-            <li><strong style="color:#28a745">Abgleich erfolgreich</strong> - alle geprüften Felder stimmen überein</li>
+            <li><strong style="color:#28a745">Abgleich erfolgreich</strong> - alle geprüften Felder stimmen überein, Siegel bzw. Signatur gültig und qualifiziert</li>
             <li><strong style="color:#f59e0b">Teilweise übereinstimmend</strong> - einige Felder stimmen nicht überein</li>
+            <li><strong style="color:#f59e0b">Daten stimmen überein, aber nicht qualifiziert bestätigt</strong> - gültig, aber nicht als qualifiziert eingestuft</li>
+            <li><strong style="color:#dc3545">Abgleich nicht bestätigt</strong> - Daten stimmen überein, die Gültigkeit ist aber nicht bestätigt oder das Dokument wurde nach dem Signieren verändert</li>
             <li><strong style="color:#dc3545">Abgleich fehlgeschlagen</strong> - keine Übereinstimmung</li>
         </ul>
     </li>
 </ol>
 
 <div class="warning-box">
-    <p><strong>Hinweis:</strong> Der Abgleich verwendet einen unscharfen Vergleich (Fuzzy Matching). Kleinere Abweichungen in der Schreibweise (z.B. Groß-/Kleinschreibung) werden toleriert. Der Abgleich ersetzt keine rechtliche Prüfung.</p>
+    <p><strong>Hinweis:</strong> Groß-/Kleinschreibung, Satzzeichen, Akzente und Umlaut-Schreibweise (ü/ue) spielen beim Vergleich keine Rolle. Namensteile genügen nicht: „Muster“ stimmt nicht mit „Muster GmbH“ überein. Bei mehreren Vornamen genügt einer davon. Die Organisations-ID darf mit oder ohne Präfix eingegeben werden (<code>VATDE-123456789</code>, <code>DE123456789</code> oder <code>123456789</code>). Der Abgleich ersetzt keine rechtliche Prüfung.</p>
 </div>
 
 <!-- 4. Technische Architektur -->
@@ -358,7 +377,13 @@ Response: DSS ValidationReport (JSON)
     - DiagnosticData</code></pre>
 
 <div class="info-box">
-    <p>Wird die Anwendung über den mitgelieferten Server (<code>npm start</code>) betrieben, leitet dieser die Anfragen serverseitig an die SVA API weiter. Bei rein statischem Hosting (z.B. GitHub Pages) ruft der Browser die SVA API direkt auf; dafür muss die API CORS für die jeweilige Domain erlauben.</p>
+    <p>Die Webseite ruft <code>/api/v1/validate</code> auf der eigenen Adresse auf. Der Server leitet die Anfrage an die SVA API weiter, eine CORS-Freigabe ist dafür nicht nötig. Zwei Betriebsarten stehen zur Wahl:</p>
+    <ul>
+        <li><strong>Eigener Webserver (nginx):</strong> statische Dateien plus eine Weiterleitungsregel, Vorlage in <code>deploy/nginx.conf.example</code>. Node.js ist nicht erforderlich.</li>
+        <li><strong>Mitgelieferter Node-Server</strong> (<code>npm install &amp;&amp; npm start</code>, Node.js 18 oder neuer): enthält zusätzlich die Abgleich-API und die API-Dokumentation unter <code>/api-docs</code>.</li>
+    </ul>
+    <p><strong>Hinweis:</strong> <code>api.uat.sign8.eu</code> ist das Testsystem von SIGN8. Für den Produktivbetrieb die von SIGN8 genannte Adresse eintragen (nginx: an den drei in der Vorlage genannten Stellen, Node-Server: Umgebungsvariable <code>SVA_API_URL</code>).</p>
+    <p>Nur bei GitHub Pages ruft der Browser die SVA API direkt auf; dafür müsste sie CORS für die jeweilige Domain erlauben.</p>
 </div>
 
 <h3 id="tech-dss">4.2 EU DSS Format</h3>
@@ -368,16 +393,16 @@ Response: DSS ValidationReport (JSON)
 <p>Enthält die zusammengefassten Validierungsergebnisse mit dem Array <code>signatureOrTimestampOrEvidenceRecord</code>. Jedes Element ist in einem Wrapper-Objekt (<code>{Signature: {...}}</code> oder <code>{Timestamp: {...}}</code>) gekapselt.</p>
 
 <h4>DiagnosticData</h4>
-<p>Enthält detaillierte Zertifikatsinformationen unter <code>UsedCertificates</code> mit Subject Distinguished Name, Issuer, Gültigkeitszeitraum, Key Usage und weiteren Feldern.</p>
+<p>Enthält detaillierte Zertifikatsinformationen unter <code>Certificate</code> mit Subject Distinguished Name, Issuer, Gültigkeitszeitraum, Key Usage und weiteren Feldern.</p>
 
 <h3 id="tech-stack">4.3 Technologie-Stack</h3>
 <table>
     <thead><tr><th>Komponente</th><th>Technologie</th></tr></thead>
     <tbody>
         <tr><td>Frontend</td><td>Vanilla JavaScript (ES5+), HTML5, CSS3</td></tr>
-        <tr><td>Schriftart</td><td>Inter (Google Fonts)</td></tr>
+        <tr><td>Schriftart</td><td>Roboto, Plus Jakarta Sans (Google Fonts)</td></tr>
         <tr><td>API</td><td>SIGN8 SVA / EU DSS</td></tr>
-        <tr><td>Hosting</td><td>GitHub Pages</td></tr>
+        <tr><td>Hosting</td><td>Eigener Webserver (z.B. nginx) oder mitgelieferter Node-Server</td></tr>
         <tr><td>Build</td><td>Kein Build-Schritt erforderlich (statische Dateien)</td></tr>
     </tbody>
 </table>
@@ -395,7 +420,7 @@ Response: DSS ValidationReport (JSON)
             <li>Wechsel auf "Registrierungs-Abgleich"</li>
             <li>Eingabe der Registrierungsdaten</li>
             <li>Upload des gesiegelten PDF</li>
-            <li>Automatischer Abgleich der Zertifikats-Subject-Daten mit den Registrierungsdaten</li>
+            <li>Automatischer Abgleich der Zertifikats-Subject-Daten mit den Registrierungsdaten und Prüfung, ob das Siegel gültig und qualifiziert ist</li>
         </ul>
     </li>
 </ol>
@@ -409,13 +434,13 @@ Response: DSS ValidationReport (JSON)
             <li>Wechsel auf "Registrierungs-Abgleich" → "Natürliche Person (QES)"</li>
             <li>Eingabe von Vorname, Nachname (und ggf. Land, Seriennummer)</li>
             <li>Upload des signierten PDF</li>
-            <li>Automatischer Abgleich mit den Zertifikats-Subject-Daten (GivenName, Surname, Country)</li>
+            <li>Automatischer Abgleich mit den Zertifikats-Subject-Daten (GivenName, Surname, Country) und Prüfung, ob die Signatur gültig und qualifiziert ist</li>
         </ul>
     </li>
 </ol>
 
 <div class="info-box">
-    <p><strong>Wichtig:</strong> Die Validierung prüft sowohl die kryptographische Gültigkeit der Signatur als auch die Übereinstimmung der Identitätsdaten. Beide Prüfungen müssen bestanden sein, um die Authentizität sicherzustellen.</p>
+    <p><strong>Wichtig:</strong> Die Validierung prüft sowohl die kryptographische Gültigkeit der Signatur als auch die Übereinstimmung der Identitätsdaten. Nur wenn beide Prüfungen bestanden sind, lautet das Ergebnis „Abgleich erfolgreich“.</p>
 </div>
 
 <!-- 6. Sicherheit -->
@@ -425,14 +450,15 @@ Response: DSS ValidationReport (JSON)
 <ul>
     <li>PDF-Dokumente werden ausschließlich zur Validierung an die SIGN8 SVA API übertragen</li>
     <li>Es werden keine Dokumente gespeichert (weder lokal noch serverseitig)</li>
-    <li>Registrierungsdaten werden nur im Browser verarbeitet und nicht übertragen</li>
-    <li>Der Abgleich erfolgt vollständig clientseitig im Browser</li>
+    <li>Die Webseite verarbeitet Registrierungsdaten nur im Browser und überträgt sie nicht; bei Nutzung der Abgleich-API gehen sie an den Server, der diese API bereitstellt</li>
+    <li>Der Abgleich der Webseite erfolgt vollständig clientseitig im Browser</li>
 </ul>
 
 <h3>Empfehlungen für den Produktivbetrieb</h3>
 <ul>
-    <li>Betreiben Sie die Anwendung über den mitgelieferten Server oder erlauben Sie CORS auf der SVA API nur für die eigene Domain</li>
-    <li>Implementieren Sie Rate-Limiting für API-Aufrufe</li>
+    <li>Betreiben Sie die Anwendung auf einem eigenen Webserver (Vorlage <code>deploy/nginx.conf.example</code>) oder über den mitgelieferten Node-Server</li>
+    <li>Begrenzen Sie die Anzahl der API-Aufrufe (Rate-Limiting); in der nginx-Vorlage ist das bereits enthalten</li>
+    <li>Tragen Sie statt des Testsystems <code>api.uat.sign8.eu</code> die von SIGN8 genannte Produktivadresse ein</li>
     <li>Verwenden Sie HTTPS für alle Verbindungen</li>
     <li>Erwägen Sie eine Authentifizierung für den Zugriff auf die Anwendung</li>
 </ul>
@@ -458,6 +484,9 @@ Response: DSS ValidationReport (JSON)
     <tbody>
         <tr><td>EU DSS</td><td>LGPL-2.1</td><td>Serverseitig via SIGN8 SVA API</td></tr>
         <tr><td>Roboto, Plus Jakarta Sans</td><td>SIL OFL 1.1</td><td>Schriftarten (Google Fonts)</td></tr>
+        <tr><td>Inter</td><td>SIL OFL 1.1</td><td>Schriftart der Dokumentation (Google Fonts)</td></tr>
+        <tr><td>express, cors, swagger-ui-express</td><td>MIT</td><td>Nur Node-Server (npm)</td></tr>
+        <tr><td>swagger-ui-dist</td><td>Apache-2.0</td><td>Nur Node-Server (npm), API-Dokumentation</td></tr>
     </tbody>
 </table>
 
@@ -486,7 +515,7 @@ Response: DSS ValidationReport (JSON)
 <!-- Footer -->
 <div class="footer-doc">
     <p>&copy; 2024 SIGN8 GmbH &middot; <a href="https://sign8.eu" style="color:var(--color-primary)">sign8.eu</a></p>
-    <p style="margin-top:4px">Signature-DSS-Validation v1.0 &middot; Open Source (MIT-Lizenz)</p>
+    <p style="margin-top:4px">Signature-DSS-Validation v1.1 &middot; Open Source (MIT-Lizenz)</p>
     <p style="margin-top:4px;font-size:0.7rem;opacity:0.6">Validierung basiert auf EU Digital Signature Services (DSS) &middot; LGPL-2.1</p>
 </div>
 

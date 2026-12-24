@@ -24,4 +24,23 @@ This project uses the following third-party services and software:
    License: SIL Open Font License 1.1
    https://github.com/tokotype/PlusJakartaSans
 
-   Both fonts are loaded from Google Fonts (fonts.googleapis.com).
+5. Inter Font (documentation only)
+   Copyright (C) The Inter Project Authors
+   License: SIL Open Font License 1.1
+   https://github.com/rsms/inter
+
+   All fonts are loaded from Google Fonts (fonts.googleapis.com).
+   The PDF documentation embeds Inter and, for code passages, DejaVu Sans Mono:
+   Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved.
+   Bitstream Vera is a trademark of Bitstream, Inc.
+   DejaVu changes are in public domain.
+   License: Bitstream Vera Fonts license
+   https://dejavu-fonts.github.io/License.html
+
+6. npm packages used by the optional Node.js server (server.js)
+   express             MIT          https://github.com/expressjs/express
+   cors                MIT          https://github.com/expressjs/cors
+   swagger-ui-express  MIT          https://github.com/scottie1984/swagger-ui-express
+   swagger-ui-dist     Apache-2.0   https://github.com/swagger-api/swagger-ui
+   These packages and their dependencies are not included in this repository.
+   "npm install" downloads them together with their license files.

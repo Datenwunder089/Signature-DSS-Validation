@@ -1,0 +1,99 @@
+# SIGN8 Signature-DSS-Validation – nginx-Vorlage
+#
+# Die Seite und die Prüfung laufen über dieselbe Adresse. Dadurch ist keine
+# CORS-Freigabe auf der SIGN8 SVA API nötig.
+#
+# Variante A (unten aktiv): nur nginx, kein Node.js nötig. Enthält die Webseite
+#   mit Validierung und Registrierungs-Abgleich.
+# Variante B (am Ende): mitgelieferter Node-Server hinter nginx. Nur nötig, wenn
+#   auch die Abgleich-API (/api/v1/match/...) und die API-Dokumentation (/api-docs)
+#   angeboten werden sollen.
+#
+# Einrichtung Variante A:
+#   1. Diese Dateien nach /var/www/signature-dss-validation kopieren (Ordner beibehalten):
+#        index.html  app.js  styles.css  api/match-logic.js  docs/  LICENSE  THIRD-PARTY-NOTICES
+#   2. Diese Datei nach /etc/nginx/conf.d/signature-dss-validation.conf kopieren
+#   3. server_name und die beiden Zertifikatspfade anpassen
+#   4. nginx -t && systemctl reload nginx
+#
+# WICHTIG: api.uat.sign8.eu ist das Testsystem von SIGN8. Für den Produktivbetrieb die von
+# SIGN8 genannte Adresse eintragen, und zwar an allen drei Stellen: proxy_pass,
+# proxy_set_header Host und proxy_ssl_name (Variante B: Umgebungsvariable SVA_API_URL).
+
+# Begrenzung pro IP-Adresse: im Schnitt 30 Prüfungen pro Minute
+limit_req_zone $binary_remote_addr zone=dss_validate:10m rate=30r/m;
+
+server {
+    listen 443 ssl;
+    server_name validator.example.com;
+
+    ssl_certificate     /etc/ssl/certs/validator.example.com.pem;
+    ssl_certificate_key /etc/ssl/private/validator.example.com.key;
+
+    root /var/www/signature-dss-validation;
+    index index.html;
+
+    # Variante A: statische Seite, nginx leitet die Prüfung an die SIGN8 SVA API weiter
+    location = /api/v1/validate {
+        limit_except POST { deny all; }
+        limit_req zone=dss_validate burst=10 nodelay;
+        limit_req_status 429;
+
+        # 10-MB-PDF entspricht rund 13,4 MB Base64
+        client_max_body_size 15m;
+
+        proxy_pass https://api.uat.sign8.eu/sva/v1/validation/document/raw;
+        proxy_http_version 1.1;
+        proxy_set_header Host api.uat.sign8.eu;
+        proxy_set_header Connection "";
+        # Anmeldedaten dieser Seite nicht weitergeben
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+
+        # Zertifikat der SVA API prüfen (Pfad für Debian/Ubuntu;
+        # RHEL/Fedora: /etc/pki/tls/certs/ca-bundle.crt)
+        proxy_ssl_server_name on;
+        proxy_ssl_name api.uat.sign8.eu;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 5;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+
+        # Dokumente und Ergebnisse nur durchreichen, nicht auf der Festplatte zwischenspeichern
+        proxy_request_buffering off;
+        proxy_max_temp_file_size 0;
+        proxy_read_timeout 120s;
+    }
+
+    # Variante B: Node-Server hinter nginx
+    #   1. Vollständiges Paket auf den Server kopieren (Node.js 18 oder neuer nötig)
+    #   2. Dort starten:  npm install && HOST=127.0.0.1 npm start
+    #      (HOST sorgt dafür, dass Port 3000 nur über nginx erreichbar ist)
+    #   3. Oben "root", "index" und den location-Block von Variante A entfernen und
+    #      stattdessen diese beiden Blöcke verwenden:
+    #
+    # location / {
+    #     proxy_pass http://127.0.0.1:3000;
+    #     proxy_set_header Host $host;
+    #     proxy_set_header X-Forwarded-Proto $scheme;
+    # }
+    #
+    # location ~ ^/api/v1/(validate|match)(/|$) {
+    #     limit_req zone=dss_validate burst=10 nodelay;
+    #     limit_req_status 429;
+    #     client_max_body_size 15m;
+    #     proxy_pass http://127.0.0.1:3000;
+    #     proxy_http_version 1.1;
+    #     proxy_set_header Host $host;
+    #     proxy_set_header Connection "";
+    #     proxy_set_header X-Forwarded-Proto $scheme;
+    #     proxy_request_buffering off;
+    #     proxy_max_temp_file_size 0;
+    #     proxy_read_timeout 120s;
+    # }
+}
+
+server {
+    listen 80;
+    server_name validator.example.com;
+    return 301 https://$host$request_uri;
+}

@@ -38,6 +38,7 @@
 
     let selectedFile = null;
     let matchMode = false;
+    let matchInput = null; // registration data at the time the validation was started
 
     // ── Mode Tabs ────────────────────────────────────────────
 
@@ -104,7 +105,15 @@
 
     // ── Validation ───────────────────────────────────────────
 
-    validateBtn.addEventListener('click', () => { if (selectedFile) startValidation(); });
+    validateBtn.addEventListener('click', () => {
+        if (!selectedFile) return;
+        matchInput = null;
+        if (matchMode) {
+            if (!checkRequiredMatchFields()) return;
+            matchInput = getMatchInput();
+        }
+        startValidation();
+    });
 
     async function startValidation() {
         show(loadingCard); hide(uploadCard, resultsCard, errorCard);
@@ -123,11 +132,11 @@
                 throw new Error('Die Validierungs-API ist von dieser Seite aus nicht erreichbar. Entweder ist der Dienst gerade nicht verfügbar oder er erlaubt keine direkten Anfragen aus dem Browser (CORS). Bitte versuchen Sie es später erneut.');
             }
             if (!resp.ok) {
-                let msg = 'HTTP ' + resp.status;
+                let msg = 'Der Prüfdienst konnte das Dokument nicht verarbeiten (HTTP ' + resp.status + '). Möglicherweise ist die PDF-Datei beschädigt oder mit einem Passwort geschützt. Sonst versuchen Sie es bitte später erneut.';
                 try { const b = await resp.json(); msg = b.message || b.error || msg; } catch {}
                 throw new Error(msg);
             }
-            const data = await resp.json();
+            const data = await MatchLogic.checkAdditions(await resp.json(), base64);
             renderResults(data);
         } catch (err) {
             console.error('Validation error:', err);
@@ -156,10 +165,10 @@
         const detailed = data.DetailedReport || data.detailedReport || data.detailedReportJaxb || null;
         const diag = data.DiagnosticData || data.diagnosticData || data.diagnosticDataJaxb || null;
 
-        renderOverview(simple, detailed, diag);
+        renderOverview(data, simple, detailed, diag);
 
-        if (matchMode) {
-            renderMatchResult(simple, diag);
+        if (matchInput) {
+            renderMatchResult(data, matchInput);
         }
 
         // the focused "Jetzt validieren" button is gone – move focus to the result heading
@@ -167,7 +176,7 @@
         if (title) title.focus();
     }
 
-    function renderOverview(simple, detailed, diag) {
+    function renderOverview(data, simple, detailed, diag) {
         const policy = simple.validationPolicy || simple.ValidationPolicy || simple.Policy || null;
         const sigs = simple.signatureOrTimestampOrEvidenceRecord || simple.signatureOrTimestamp || simple.signatures || simple.Signature || [];
         const rawArray = Array.isArray(sigs) ? sigs : (sigs ? [sigs] : []);
@@ -183,14 +192,15 @@
         const validSigs = simple.validSignaturesCount ?? simple.ValidSignaturesCount ?? 0;
         const invalidSigs = totalSigs - validSigs;
 
-        const overall = determineOverall(sigArray, totalSigs, validSigs);
+        const modifiedSigs = MatchLogic.buildValidationSummary(data).signatures.filter(s => s.modifiedAfterSigning).length;
+        const overall = determineOverall(sigArray, totalSigs, validSigs, modifiedSigs);
         renderOverallBanner(overall);
         renderChainWarning(sigArray, simple);
 
         const countsHtml = '<div class="summary-counts">' +
             '<div class="count-item"><span class="count-number">' + totalSigs + '</span><span class="count-label">Signaturen</span></div>' +
             '<div class="count-item count-valid"><span class="count-number">' + validSigs + '</span><span class="count-label">Gültig</span></div>' +
-            '<div class="count-item count-invalid"><span class="count-number">' + invalidSigs + '</span><span class="count-label">Ungültig</span></div></div>';
+            '<div class="count-item count-invalid"><span class="count-number">' + invalidSigs + '</span><span class="count-label">Nicht bestätigt</span></div></div>';
 
         let policyHtml = '';
         if (policy) {
@@ -215,12 +225,14 @@
 
     // ── Overall Banner ───────────────────────────────────────
 
-    function determineOverall(sigs, total, valid) {
+    function determineOverall(sigs, total, valid, modified) {
         if (total === 0) return { status: 'info', label: 'Keine Signaturen gefunden', desc: 'Das Dokument enthält keine digitalen Signaturen oder Siegel.' };
+        if (valid > 0 && modified > 0) return { status: 'warning', label: 'Dokument nach dem Signieren verändert', desc: modified + ' von ' + total + ' Signatur(en) gelten nur für eine frühere Fassung. Der aktuelle Inhalt ist dadurch nicht gedeckt.' };
         if (valid === total) return { status: 'valid', label: 'Alle Signaturen gültig', desc: valid + ' von ' + total + ' Signatur(en) erfolgreich validiert.' };
         var hasIndeterminate = sigs.some(function(s) { return indicationClass(s) === 'indeterminate'; });
         if (valid === 0 && !hasIndeterminate) return { status: 'invalid', label: 'Signaturen ungültig', desc: 'Keine der ' + total + ' Signatur(en) konnte validiert werden.' };
-        return { status: 'warning', label: 'Eingeschränkt gültig', desc: valid + ' von ' + total + ' Signatur(en) gültig. Einige konnten nicht vollständig validiert werden.' };
+        if (valid === 0) return { status: 'warning', label: 'Gültigkeit nicht bestätigt', desc: 'Keine der ' + total + ' Signatur(en) konnte als gültig bestätigt werden.' };
+        return { status: 'warning', label: 'Nur teilweise gültig', desc: valid + ' von ' + total + ' Signatur(en) gültig. Die übrigen konnten nicht bestätigt werden.' };
     }
 
     var ICONS = {
@@ -601,137 +613,39 @@
         };
     }
 
-    function extractSubjectDN(diagCert) {
-        var subjectDNs = toArray(diagCert.SubjectDistinguishedName || diagCert.subjectDistinguishedName || []);
-        var parsed = {};
-        subjectDNs.forEach(function(dn) {
-            var val = typeof dn === 'object' ? (dn.value || dn.Value || '') : String(dn);
-            if (!val) return;
-            var parts = val.split(',');
-            parts.forEach(function(part) {
-                var kv = part.trim().split('=');
-                if (kv.length >= 2) {
-                    var key = kv[0].trim().toUpperCase();
-                    var value = kv.slice(1).join('=').trim();
-                    if (!parsed[key]) parsed[key] = value;
-                }
-            });
-            if (!parsed._raw) parsed._raw = val;
+    // Without the mandatory fields there is nothing to compare, and a plain "valid" result would look like a passed check
+    function checkRequiredMatchFields() {
+        var ids = matchTypeOrg.classList.contains('active') ? ['orgName'] : ['personGivenName', 'personSurname'];
+        var missing = ids.map($).filter(function(input) { return !input.value.trim(); });
+        missing.forEach(function(input) {
+            if (input.getAttribute('aria-invalid')) return;
+            var hint = el('p', 'match-field-error');
+            hint.id = input.id + 'Error';
+            hint.textContent = 'Bitte ausfüllen, sonst ist kein Abgleich möglich.';
+            input.insertAdjacentElement('afterend', hint);
+            input.setAttribute('aria-invalid', 'true');
+            input.setAttribute('aria-describedby', hint.id);
+            input.addEventListener('input', function() {
+                hint.remove();
+                input.removeAttribute('aria-invalid');
+                input.removeAttribute('aria-describedby');
+            }, { once: true });
         });
-        return parsed;
+        if (missing.length) missing[0].focus();
+        return !missing.length;
     }
 
-    function findSignerCerts(simple, diag) {
-        var sigs = simple.signatureOrTimestampOrEvidenceRecord || simple.signatureOrTimestamp || simple.signatures || [];
-        var rawArray = Array.isArray(sigs) ? sigs : (sigs ? [sigs] : []);
-        var sigArray = rawArray.map(function(item) {
-            if (item && item.Signature) return Object.assign({}, item.Signature, { _type: 'signature' });
-            if (item && item.Timestamp) return Object.assign({}, item.Timestamp, { _type: 'timestamp' });
-            return item;
-        }).filter(Boolean);
-
-        var usedCerts = [];
-        if (diag) {
-            var uc = toArray(diag.UsedCertificates || diag.usedCertificates || diag.Certificate || []);
-            uc.forEach(function(c) {
-                toArray(c.Certificate || c.certificate || c).forEach(function(item) { usedCerts.push(item); });
-            });
-            if (!usedCerts.length) usedCerts = uc.slice();
-        }
-
-        var results = [];
-        sigArray.forEach(function(sig) {
-            if (sig._type === 'timestamp') return;
-            var chain = sig.CertificateChain || sig.certificateChain;
-            if (!chain) return;
-            var certs = toArray(chain.Certificate || chain.certificate || chain);
-            if (!certs.length) return;
-            var signerChainCert = certs[0];
-            var certId = signerChainCert.Id || signerChainCert.id || '';
-            var diagCert = usedCerts.find(function(c) { return (c.Id || c.id) === certId; });
-            var signedBy = sig.SignedBy || sig.signedBy || '';
-            var indication = sig.Indication || sig.indication || '';
-            results.push({
-                signedBy: signedBy,
-                indication: indication,
-                chainCert: signerChainCert,
-                diagCert: diagCert || null,
-                dn: diagCert ? extractSubjectDN(diagCert) : {}
-            });
-        });
-
-        return results;
-    }
-
-    function normalizeForMatch(s) {
-        return String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    }
-
-    function fuzzyMatch(expected, actual) {
-        if (!expected) return 'skip';
-        if (!actual) return 'fail';
-        var e = normalizeForMatch(expected);
-        var a = normalizeForMatch(actual);
-        if (a === e) return 'ok';
-        if (a.includes(e) || e.includes(a)) return 'ok';
-        return 'fail';
-    }
-
-    function performMatch(input, signerInfo) {
-        var dn = signerInfo.dn;
-        var rows = [];
-
-        if (input.type === 'org') {
-            var orgName = dn['O'] || dn['2.5.4.10'] || '';
-            rows.push({ label: 'Organisation', expected: input.name, found: orgName || signerInfo.signedBy, status: fuzzyMatch(input.name, orgName || signerInfo.signedBy) });
-            if (input.country) {
-                rows.push({ label: 'Land', expected: input.country, found: dn['C'] || '', status: fuzzyMatch(input.country, dn['C']) });
-            }
-            if (input.orgId) {
-                var foundId = dn['2.5.4.97'] || dn['ORGANIZATIONIDENTIFIER'] || dn['SERIALNUMBER'] || dn['OID.2.5.4.97'] || '';
-                rows.push({ label: 'Org-ID', expected: input.orgId, found: foundId, status: fuzzyMatch(input.orgId, foundId) });
-            }
-        } else {
-            var givenName = dn['GIVENNAME'] || dn['G'] || dn['2.5.4.42'] || '';
-            var surname = dn['SURNAME'] || dn['SN'] || dn['2.5.4.4'] || '';
-            var cn = dn['CN'] || '';
-            rows.push({ label: 'Vorname', expected: input.givenName, found: givenName || '', status: givenName ? fuzzyMatch(input.givenName, givenName) : fuzzyMatch(input.givenName, cn) });
-            rows.push({ label: 'Nachname', expected: input.surname, found: surname || '', status: surname ? fuzzyMatch(input.surname, surname) : fuzzyMatch(input.surname, cn) });
-            if (input.country) {
-                rows.push({ label: 'Land', expected: input.country, found: dn['C'] || '', status: fuzzyMatch(input.country, dn['C']) });
-            }
-            if (input.serialNumber) {
-                rows.push({ label: 'Seriennummer', expected: input.serialNumber, found: dn['SERIALNUMBER'] || dn['2.5.4.5'] || '', status: fuzzyMatch(input.serialNumber, dn['SERIALNUMBER'] || dn['2.5.4.5']) });
-            }
-        }
-
-        var checkedRows = rows.filter(function(r) { return r.status !== 'skip'; });
-        var okCount = checkedRows.filter(function(r) { return r.status === 'ok'; }).length;
-        var failCount = checkedRows.filter(function(r) { return r.status === 'fail'; }).length;
-
-        var overall;
-        if (failCount === 0 && okCount > 0) overall = 'success';
-        else if (okCount > 0 && failCount > 0) overall = 'partial';
-        else overall = 'failure';
-
-        return { overall: overall, rows: rows, okCount: okCount, failCount: failCount, totalChecked: checkedRows.length };
-    }
-
-    function renderMatchResult(simple, diag) {
+    function renderMatchResult(data, input) {
         var existing = document.getElementById('matchResultContainer');
         if (existing) existing.remove();
 
-        var input = getMatchInput();
-        if (input.type === 'org' && !input.name) return;
-        if (input.type === 'person' && !input.givenName && !input.surname) return;
-
-        var signers = findSignerCerts(simple, diag);
-        if (!signers.length) {
+        var response = MatchLogic.buildMatchResponse(data, input);
+        if (!response.signatures.length) {
             var noSigDiv = el('div', 'match-result match-failure');
             noSigDiv.id = 'matchResultContainer';
             noSigDiv.innerHTML = '<div class="match-result-header">' + ICONS.invalid +
                 '<strong>Keine Signaturen zum Abgleich gefunden</strong></div>' +
-                '<p class="match-result-text">Das Dokument enthält keine qualifizierten Signaturen oder Siegel, die mit den Registrierungsdaten verglichen werden können.</p>';
+                '<p class="match-result-text">Das Dokument enthält keine Signaturen oder Siegel, die mit den Registrierungsdaten verglichen werden können.</p>';
             signaturesList.insertAdjacentElement('beforebegin', noSigDiv);
             return;
         }
@@ -739,36 +653,54 @@
         var container = el('div', '');
         container.id = 'matchResultContainer';
 
-        signers.forEach(function(signer, idx) {
-            var result = performMatch(input, signer);
-            var labels = { success: 'Abgleich erfolgreich', partial: 'Teilweise übereinstimmend', failure: 'Abgleich fehlgeschlagen' };
-            var icons = { success: ICONS.valid, partial: ICONS.warning, failure: ICONS.invalid };
+        response.signatures.forEach(function(signer) {
+            var trust = signer.trust;
+            var view = {
+                match: { cls: 'success', icon: ICONS.valid, label: 'Abgleich erfolgreich' },
+                partial: { cls: 'partial', icon: ICONS.warning, label: 'Teilweise übereinstimmend' },
+                no_match: { cls: 'failure', icon: ICONS.invalid, label: 'Abgleich fehlgeschlagen' },
+                unconfirmed: trust.status === 'not_qualified'
+                    ? { cls: 'partial', icon: ICONS.warning, label: 'Daten stimmen überein, aber nicht qualifiziert bestätigt' }
+                    : { cls: 'failure', icon: ICONS.invalid, label: 'Abgleich nicht bestätigt' }
+            }[signer.result];
 
-            var div = el('div', 'match-result match-' + result.overall);
-            div.innerHTML = '<div class="match-result-header">' + icons[result.overall] +
-                '<strong>' + esc(labels[result.overall]) + (signers.length > 1 ? ' (' + esc(signer.signedBy) + ')' : '') + '</strong></div>' +
+            var rows = signer.match.fields.map(function(f) {
+                var statusText = { ok: 'OK', fail: f.found ? 'Abweichung' : 'Fehlt', skip: 'n/a' }[f.status];
+                return matchRow(f.label, f.expected, f.found, f.status, statusText);
+            });
+            rows.push(matchRow('Signaturprüfung',
+                input.type === 'org' ? 'Gültiges qualifiziertes Siegel (QESeal)' : 'Gültige qualifizierte Signatur (QESig)',
+                { qualified: 'Gültig', not_qualified: 'Gültig', not_valid: 'Nicht bestätigt', modified: 'Dokument verändert' }[trust.status] +
+                    (trust.signatureLevel && trust.signatureLevel !== 'N/A' ? ' (' + trust.signatureLevel + ')' : ''),
+                trust.status === 'qualified' ? 'ok' : 'fail',
+                trust.status === 'qualified' ? 'OK' : 'Nicht erfüllt'));
+
+            var div = el('div', 'match-result match-' + view.cls);
+            div.innerHTML = '<div class="match-result-header">' + view.icon +
+                '<strong>' + esc(view.label) + (response.signatures.length > 1 ? ' (' + esc(signer.signedBy) + ')' : '') + '</strong></div>' +
                 '<p class="match-result-text">' +
-                    result.okCount + ' von ' + result.totalChecked + ' geprüften Feldern stimmen überein.' +
-                    (signer.dn._raw ? '<span class="match-subject">Zertifikats-Subject: ' + esc(signer.dn._raw) + '</span>' : '') +
+                    signer.match.matchedFields + ' von ' + signer.match.totalChecked + ' geprüften Feldern stimmen überein. ' + esc(trust.message) +
+                    (signer.certificateSubject ? '<span class="match-subject">Zertifikats-Subject: ' + esc(signer.certificateSubject) + '</span>' : '') +
                 '</p>' +
                 '<div class="match-detail-rows" role="table" aria-label="Abgleich im Detail">' +
                     '<div class="match-row match-row-head" role="row">' +
                         '<span role="columnheader">Feld</span><span role="columnheader">Erwartet</span>' +
                         '<span role="columnheader">Gefunden</span><span role="columnheader">Status</span></div>' +
-                    result.rows.map(function(r) {
-                        var statusText = { ok: 'OK', fail: 'Fehlt', skip: 'n/a' }[r.status];
-                        return '<div class="match-row" role="row">' +
-                            '<span class="match-row-label" role="rowheader">' + esc(r.label) + '</span>' +
-                            '<span class="match-row-expected" role="cell">' + esc(r.expected || '-') + '</span>' +
-                            '<span class="match-row-found" role="cell">' + esc(r.found || '-') + '</span>' +
-                            '<span class="match-row-status ' + r.status + '" role="cell">' + statusText + '</span></div>';
-                    }).join('') +
+                    rows.join('') +
                 '</div>';
 
             container.appendChild(div);
         });
 
         signaturesList.insertAdjacentElement('beforebegin', container);
+    }
+
+    function matchRow(label, expected, found, status, statusText) {
+        return '<div class="match-row" role="row">' +
+            '<span class="match-row-label" role="rowheader">' + esc(label) + '</span>' +
+            '<span class="match-row-expected" role="cell">' + esc(expected || '-') + '</span>' +
+            '<span class="match-row-found" role="cell">' + esc(found || '-') + '</span>' +
+            '<span class="match-row-status ' + status + '" role="cell">' + statusText + '</span></div>';
     }
 
     // ── Error / Navigation ───────────────────────────────────
