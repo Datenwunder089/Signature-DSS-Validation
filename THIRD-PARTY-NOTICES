@@ -7,8 +7,12 @@ This project uses the following third-party services and software:
    License: LGPL-2.1
    https://github.com/esig/dss
    https://ec.europa.eu/digital-building-blocks/sites/display/DIGITAL/Digital+Signature+Service+-++DSS
-   Note: DSS is accessed via the SIGN8 SVA API; no DSS code is
-   included in this repository.
+   Note: The validator accesses DSS via the SIGN8 SVA API. The optional
+   wallet demo (wallet-demo/service) uses DSS 6.5.2 as a library, see 7.
+   No DSS libraries are included in this repository. The file
+   wallet-demo/service/src/main/resources/policy.xml is a modified copy of the
+   DSS validation policy "eaa-constraint.xml" and remains under LGPL-2.1;
+   the changes are listed in its description.
 
 2. SIGN8 SVA (Signature Validation Authority) API
    https://sign8.eu
@@ -44,3 +48,13 @@ This project uses the following third-party services and software:
    swagger-ui-dist     Apache-2.0   https://github.com/swagger-api/swagger-ui
    These packages and their dependencies are not included in this repository.
    "npm install" downloads them together with their license files.
+
+7. Libraries used by the optional wallet demo (wallet-demo/service)
+   EU DSS 6.5.2            LGPL-2.1       https://github.com/esig/dss
+   Bouncy Castle           Bouncy Castle  https://www.bouncycastle.org/licence.html
+   jose4j, Apache Commons,
+   Apache HttpComponents   Apache-2.0
+   "mvn package" downloads them and their dependencies from Maven Central.
+   They stay separate, replaceable JAR files in target/lib. Anyone who
+   distributes a built package or container image must include the license
+   texts and comply with LGPL-2.1.

@@ -29,6 +29,10 @@
       "description": "Abgleich von Registrierungsdaten mit Zertifikats-Subject-Daten"
     },
     {
+      "name": "Wallet-Demo",
+      "description": "Demo mit Testdaten: prüft Personenausweis-Nachweise (PID) aus der EUDI-Wallet. Braucht den Prüfdienst aus wallet-demo/service."
+    },
+    {
       "name": "System",
       "description": "System- und Health-Endpunkte"
     }
@@ -36,7 +40,9 @@
   "paths": {
     "/api/v1/validate": {
       "post": {
-        "tags": ["Validierung"],
+        "tags": [
+          "Validierung"
+        ],
         "summary": "PDF-Dokument validieren",
         "description": "Validiert alle digitalen Signaturen und Siegel eines PDF-Dokuments über die SIGN8 SVA API (EU DSS). Gibt das vollständige DSS-Validierungsergebnis zurück (SimpleReport, DetailedReport, DiagnosticData).",
         "operationId": "validateDocument",
@@ -89,7 +95,9 @@
     },
     "/api/v1/validate/summary": {
       "post": {
-        "tags": ["Validierung"],
+        "tags": [
+          "Validierung"
+        ],
         "summary": "PDF-Dokument validieren (Zusammenfassung)",
         "description": "Validiert ein PDF-Dokument und gibt eine vereinfachte Zusammenfassung zurück (Status, Anzahl Signaturen, Signaturdetails).",
         "operationId": "validateDocumentSummary",
@@ -139,7 +147,9 @@
     },
     "/api/v1/match/organization": {
       "post": {
-        "tags": ["Registrierungs-Abgleich"],
+        "tags": [
+          "Registrierungs-Abgleich"
+        ],
         "summary": "Organisations-Registrierung abgleichen (QESeal)",
         "description": "Validiert ein PDF-Dokument und vergleicht die Zertifikats-Subject-Daten der qualifizierten Siegel mit den erwarteten Organisationsdaten aus einer Registrierung.\n\nGeprüfte Felder:\n- **O** (Organization): Organisationsname\n- **C** (Country): Länderkennzeichen\n- **2.5.4.97** (organizationIdentifier): Organisations-ID / Registrierungsnummer\n\n`overall` ist nur dann `match`, wenn die Daten übereinstimmen **und** das Siegel gültig und qualifiziert (`QESeal`) ist und das Dokument danach nicht verändert wurde. Stimmen nur die Daten überein, ist das Ergebnis `unconfirmed`.\n\nGroß-/Kleinschreibung, Satzzeichen, Akzente und Umlaut-Schreibweise (ü/ue) spielen beim Vergleich keine Rolle. Die Organisations-ID darf mit oder ohne Präfix angegeben werden (`VATDE-123456789`, `DE123456789` oder `123456789`).",
         "operationId": "matchOrganization",
@@ -197,7 +207,9 @@
     },
     "/api/v1/match/person": {
       "post": {
-        "tags": ["Registrierungs-Abgleich"],
+        "tags": [
+          "Registrierungs-Abgleich"
+        ],
         "summary": "Personen-Registrierung abgleichen (QES)",
         "description": "Validiert ein PDF-Dokument und vergleicht die Zertifikats-Subject-Daten der qualifizierten elektronischen Signatur mit den erwarteten Personendaten.\n\nGeprüfte Felder:\n- **GIVENNAME** (2.5.4.42): Vorname\n- **SURNAME** (2.5.4.4): Nachname\n- **C** (Country): Länderkennzeichen\n- **SERIALNUMBER** (2.5.4.5): Persönliche Seriennummer\n\n`overall` ist nur dann `match`, wenn die Daten übereinstimmen **und** die Signatur gültig und qualifiziert (`QESig`) ist und das Dokument danach nicht verändert wurde. Stimmen nur die Daten überein, ist das Ergebnis `unconfirmed`.\n\nGroß-/Kleinschreibung, Satzzeichen, Akzente und Umlaut-Schreibweise (ü/ue) spielen beim Vergleich keine Rolle. Bei mehreren Vornamen genügt einer davon.",
         "operationId": "matchPerson",
@@ -254,9 +266,118 @@
         }
       }
     },
+    "/api/v1/credential/validate": {
+      "post": {
+        "tags": [
+          "Wallet-Demo"
+        ],
+        "summary": "Wallet-Nachweis prüfen (Demo)",
+        "description": "Prüft einen Nachweis mit EU DSS 6.5.2: Unterschrift, Aussteller, unveränderte Angaben, Gültigkeit, Widerruf und Besitz. Nur `result: confirmed` ist ein Erfolg. Vertraut wird ausschließlich der Test-Vertrauensliste der Demo, deshalb ergeben auch echte Nachweise nie `confirmed`.",
+        "operationId": "validateCredential",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CredentialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Prüfung durchgeführt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Der Nachweis ist nicht lesbar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Der Nachweis ist größer als 1 MB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Der Prüfdienst der Wallet-Demo läuft nicht",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/credential/health": {
+      "get": {
+        "tags": [
+          "Wallet-Demo"
+        ],
+        "summary": "Läuft der Prüfdienst der Wallet-Demo?",
+        "operationId": "credentialHealth",
+        "responses": {
+          "200": {
+            "description": "Der Prüfdienst läuft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "engine": {
+                      "type": "string",
+                      "example": "EU DSS 6.5.2"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "example": "demo"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Der Prüfdienst läuft nicht",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
-        "tags": ["System"],
+        "tags": [
+          "System"
+        ],
         "summary": "Health Check",
         "description": "Gibt den Status der API und die Erreichbarkeit der SIGN8 SVA API zurück.",
         "operationId": "healthCheck",
@@ -279,7 +400,9 @@
     "schemas": {
       "ValidateRequest": {
         "type": "object",
-        "required": ["document"],
+        "required": [
+          "document"
+        ],
         "properties": {
           "document": {
             "type": "string",
@@ -310,7 +433,12 @@
         "properties": {
           "status": {
             "type": "string",
-            "enum": ["valid", "invalid", "indeterminate", "no_signatures"],
+            "enum": [
+              "valid",
+              "invalid",
+              "indeterminate",
+              "no_signatures"
+            ],
             "description": "Gesamtstatus nach DSS. Ob das Dokument danach verändert wurde, zeigt `signatures[].modifiedAfterSigning`."
           },
           "signaturesCount": {
@@ -338,7 +466,11 @@
           },
           "indication": {
             "type": "string",
-            "enum": ["TOTAL_PASSED", "INDETERMINATE", "TOTAL_FAILED"],
+            "enum": [
+              "TOTAL_PASSED",
+              "INDETERMINATE",
+              "TOTAL_FAILED"
+            ],
             "description": "DSS Indication"
           },
           "subIndication": {
@@ -370,7 +502,10 @@
       },
       "MatchOrgRequest": {
         "type": "object",
-        "required": ["document", "organization"],
+        "required": [
+          "document",
+          "organization"
+        ],
         "properties": {
           "document": {
             "type": "string",
@@ -378,7 +513,9 @@
           },
           "organization": {
             "type": "object",
-            "required": ["name"],
+            "required": [
+              "name"
+            ],
             "properties": {
               "name": {
                 "type": "string",
@@ -402,7 +539,10 @@
       },
       "MatchPersonRequest": {
         "type": "object",
-        "required": ["document", "person"],
+        "required": [
+          "document",
+          "person"
+        ],
         "properties": {
           "document": {
             "type": "string",
@@ -410,7 +550,10 @@
           },
           "person": {
             "type": "object",
-            "required": ["givenName", "surname"],
+            "required": [
+              "givenName",
+              "surname"
+            ],
             "properties": {
               "givenName": {
                 "type": "string",
@@ -442,7 +585,13 @@
         "properties": {
           "overall": {
             "type": "string",
-            "enum": ["match", "unconfirmed", "partial", "no_match", "no_signatures"],
+            "enum": [
+              "match",
+              "unconfirmed",
+              "partial",
+              "no_match",
+              "no_signatures"
+            ],
             "description": "Gesamtergebnis des Abgleichs:\n- `match`: Alle Signaturen stimmen mit den Registrierungsdaten überein und sind gültig und qualifiziert\n- `unconfirmed`: Die Daten stimmen überein, die Signatur ist aber nicht als gültig und qualifiziert bestätigt oder das Dokument wurde danach verändert (Grund siehe `signatures[].trust`)\n- `partial`: Nur ein Teil der Felder oder nur ein Teil der Signaturen stimmt überein\n- `no_match`: Keine Übereinstimmung\n- `no_signatures`: Keine Signaturen im Dokument"
           },
           "message": {
@@ -451,7 +600,10 @@
           },
           "registrationType": {
             "type": "string",
-            "enum": ["org", "person"],
+            "enum": [
+              "org",
+              "person"
+            ],
             "description": "Art der Registrierung"
           },
           "signatures": {
@@ -498,7 +650,12 @@
           },
           "result": {
             "type": "string",
-            "enum": ["match", "unconfirmed", "partial", "no_match"],
+            "enum": [
+              "match",
+              "unconfirmed",
+              "partial",
+              "no_match"
+            ],
             "description": "Ergebnis für diese Signatur aus Datenabgleich (`match`) und Signaturprüfung (`trust`)"
           },
           "trust": {
@@ -507,12 +664,20 @@
             "properties": {
               "status": {
                 "type": "string",
-                "enum": ["qualified", "not_qualified", "not_valid", "modified"],
+                "enum": [
+                  "qualified",
+                  "not_qualified",
+                  "not_valid",
+                  "modified"
+                ],
                 "description": "qualified=gültig und wie gefordert qualifiziert, not_qualified=gültig, aber nicht wie gefordert qualifiziert, not_valid=Gültigkeit nicht bestätigt, modified=Dokument nach dem Signieren verändert"
               },
               "requiredLevel": {
                 "type": "string",
-                "enum": ["QESeal", "QESig"],
+                "enum": [
+                  "QESeal",
+                  "QESig"
+                ],
                 "description": "Geforderte Einstufung: QESeal für Organisationen, QESig für Personen"
               },
               "signatureLevel": {
@@ -531,7 +696,11 @@
             "properties": {
               "overall": {
                 "type": "string",
-                "enum": ["match", "partial", "no_match"]
+                "enum": [
+                  "match",
+                  "partial",
+                  "no_match"
+                ]
               },
               "matchedFields": {
                 "type": "integer"
@@ -573,7 +742,11 @@
           },
           "status": {
             "type": "string",
-            "enum": ["ok", "fail", "skip"],
+            "enum": [
+              "ok",
+              "fail",
+              "skip"
+            ],
             "description": "Abgleich-Status: ok=übereinstimmend, fail=abweichend, skip=nicht geprüft"
           }
         }
@@ -609,6 +782,134 @@
           "code": {
             "type": "string",
             "description": "Fehlercode"
+          }
+        }
+      },
+      "CredentialRequest": {
+        "type": "object",
+        "required": [
+          "credential"
+        ],
+        "properties": {
+          "credential": {
+            "type": "string",
+            "description": "SD-JWT VC als Text oder mdoc als Base64"
+          },
+          "nonce": {
+            "type": "string",
+            "description": "Nonce der eigenen Anfrage an die Wallet. Ohne nonce und audience gilt der Besitz nicht als bestätigt."
+          },
+          "audience": {
+            "type": "string",
+            "description": "Empfängerkennung der eigenen Anfrage"
+          },
+          "validationTime": {
+            "type": "string",
+            "description": "Prüfzeitpunkt, Standard ist jetzt",
+            "format": "date-time"
+          }
+        }
+      },
+      "CredentialResponse": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "description": "confirmed: alle sechs Prüfungen bestanden. rejected: mindestens eine nicht bestanden. unconfirmed: mindestens eine offen. Nur confirmed akzeptieren.",
+            "enum": [
+              "confirmed",
+              "rejected",
+              "unconfirmed"
+            ]
+          },
+          "format": {
+            "type": "string",
+            "description": "SD_JWT_VC oder ISO_IEC_MDOC",
+            "example": "SD_JWT_VC"
+          },
+          "type": {
+            "type": "string",
+            "description": "Art des Nachweises",
+            "example": "urn:eudi:pid:de:1"
+          },
+          "validationTime": {
+            "type": "string",
+            "description": "Verwendeter Prüfzeitpunkt",
+            "format": "date-time"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "signature",
+                    "issuer",
+                    "data",
+                    "validity",
+                    "status",
+                    "holder"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "failed",
+                    "unknown"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "claims": {
+            "type": "array",
+            "description": "Freigegebene Angaben. Nur bei result: confirmed verwenden.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "example": "family_name"
+                },
+                "value": {
+                  "type": "string",
+                  "example": "MUSTERMANN"
+                },
+                "intact": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "dss": {
+            "type": "object",
+            "description": "Gesamturteil und Meldungen von EU DSS. Allein nicht ausreichend, siehe result.",
+            "properties": {
+              "indication": {
+                "type": "string"
+              },
+              "subIndication": {
+                "type": "string"
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

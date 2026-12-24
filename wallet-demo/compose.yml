@@ -1,0 +1,14 @@
+name: sign8-wallet-demo
+services:
+  pruefdienst:
+    build: ./service
+  web:
+    build:
+      context: ..
+      dockerfile: wallet-demo/Dockerfile
+    environment:
+      WALLET_SERVICE_URL: http://pruefdienst:8090
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - pruefdienst

@@ -11,6 +11,7 @@ const { checkAdditions, buildMatchResponse, buildValidationSummary } = require('
 const app = express();
 const PORT = process.env.PORT || 3000;
 const SVA_API_URL = process.env.SVA_API_URL || 'https://api.uat.sign8.eu/sva/v1/validation/document/raw';
+const WALLET_SERVICE_URL = process.env.WALLET_SERVICE_URL || 'http://127.0.0.1:8090';
 
 // Behind a local reverse proxy (deploy/nginx.conf.example) use the protocol the visitor actually sees
 app.set('trust proxy', 'loopback');
@@ -148,6 +149,28 @@ app.get('/api/v1/health', async function (req, res) {
         svaStatus = 'unreachable';
     }
     res.json({ status: 'ok', version: version, svaApi: svaStatus, timestamp: new Date().toISOString() });
+});
+
+// ── Wallet-Demo: leitet an den Prüfdienst aus wallet-demo/service weiter ──
+
+async function callWalletService(path, options) {
+    try {
+        var resp = await fetch(WALLET_SERVICE_URL + path, Object.assign({ signal: AbortSignal.timeout(20000) }, options));
+        return { status: resp.status, body: await resp.json() };
+    } catch (e) {
+        return { status: 503, body: { error: 'Der Prüfdienst der Wallet-Demo läuft nicht.', code: 'WALLET_SERVICE_UNAVAILABLE' } };
+    }
+}
+
+app.get('/api/v1/credential/health', async function (req, res) {
+    var answer = await callWalletService('/health');
+    res.status(answer.status).json(answer.body);
+});
+
+app.post('/api/v1/credential/validate', async function (req, res) {
+    var answer = await callWalletService('/validate', { method: 'POST', body: JSON.stringify(req.body) });
+    if (answer.body.error && !answer.body.code) answer.body.code = 'CREDENTIAL_ERROR';
+    res.status(answer.status).json(answer.body);
 });
 
 app.listen(PORT, process.env.HOST, function () {
